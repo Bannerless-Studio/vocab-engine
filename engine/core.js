@@ -1039,7 +1039,7 @@ function applyPlacement(prog, st, passed, words, pack, units, opts){
 // everything after it stay unplaced. Adds records only: a retake never removes or lowers one.
 const placementCharsOn = pack => lagOn(pack);
 function charPlanSets(pack, units){
-  const cfg = charsConfig(pack), list = charStageUnits(levelIds(pack), units, pack), out = [];
+  const cfg = effCharCfg(pack), list = charStageUnits(levelIds(pack), units, pack), out = [];
   if(cfg.ramp){
     rampPlan(cfg, pack, units).plan.forEach(lp => {
       const lu = list.filter(u => String(u.lv) === lp.lv); let pos = 0;
@@ -2610,6 +2610,7 @@ function isoDayNumber(d){
 }
 // reviewOnly (paused): a spaced re-read only, never a first read. now: unused since the read rotation became the only rule.
 function nextReadItem(passages, words, pack, prog, now, reviewOnly, sn, rng, canListen){
+  if(storyFirstOn(pack)) return storyNextPassage(passages, words, pack, prog, reviewOnly, sn, rng, canListen);
   return nextReadRotation(passages, words, pack, prog, reviewOnly, sn, rng, canListen);
 }
 // Read rotation (pack key readRotation, default since the flag collapse; owner 2026-10-03): day gates say little when 60 passages can fit in one
@@ -2647,6 +2648,278 @@ function nextReadRotation(passages, words, pack, prog, reviewOnly, sn, rng, canL
   const weak = cands.filter(p => done[p.id].sc < done[p.id].n);
   const p = randomMin(weak.length ? weak : cands, q => done[q.id].x || 0, rng);
   return p ? { p, reason: "reread", mode: "read" } : null;
+}
+// ------------------------------------------------------------------ storyFirst
+// Pack-gated story-first loop (docs/PACK_SCHEMA.md "storyFirst"): learn words from the next
+// unread story, recommend stories by live token familiarity, cap lag character batches, cap
+// unlearned tap auto-adds, and allow explicit "mark known" without spoofing character exams.
+const STORY_LEARN_SIZE = 5, STORY_CHAR_SIZE = 5, STORY_READ_READY = 0.85, STORY_TAP_CAP = 3;
+function storyFirstConfig(pack){
+  const s = pack && pack.storyFirst;
+  if(s !== true && !isObj(s)) return null;
+  const o = isObj(s) ? s : {};
+  const posInt = (v, d) => Number.isInteger(v) && v > 0 ? v : d;
+  const nonNegInt = (v, d) => Number.isInteger(v) && v >= 0 ? v : d;
+  const readReady = typeof o.readReady === "number" && isFinite(o.readReady) && o.readReady > 0 && o.readReady <= 1 ? o.readReady : STORY_READ_READY;
+  return {
+    learnSize: posInt(o.learnSize, STORY_LEARN_SIZE),
+    charSize: posInt(o.charSize, STORY_CHAR_SIZE),
+    readReady,
+    tapCap: nonNegInt(o.tapCap, STORY_TAP_CAP),
+  };
+}
+const storyFirstOn = pack => !!storyFirstConfig(pack);
+function effCharCfg(pack){
+  const cfg = charsConfig(pack), sf = storyFirstConfig(pack);
+  if(!cfg || !sf) return cfg;
+  const setSize = Math.min(cfg.setSize, sf.charSize);
+  const ramp = cfg.ramp ? cfg.ramp.filter(x => x < setSize) : null;
+  const out = Object.assign({}, cfg, { setSize });
+  if(ramp && ramp.length) out.ramp = ramp; else delete out.ramp;
+  return out;
+}
+function wordMapOf(words){
+  if(Array.isArray(words)){
+    const byId = {}, order = new Map();
+    words.forEach((w, i) => { if(w && w.id != null){ byId[w.id] = w; order.set(w.id, i); } });
+    return { list: words, byId, order };
+  }
+  if(words instanceof Map){
+    const list = [], byId = {}, order = new Map();
+    words.forEach((w, id) => { if(w){ byId[id] = w; order.set(id, list.length); list.push(w); } });
+    return { list, byId, order };
+  }
+  const src = isObj(words) ? words : {};
+  const list = [], byId = {}, order = new Map();
+  Object.keys(src).forEach((k, i) => { const w = src[k]; if(w){ byId[k] = w; order.set(k, i); list.push(w); } });
+  return { list, byId, order };
+}
+function passageFamiliarity(passage, words, prog, pack, learnedSet, units){
+  const wm = wordMapOf(words), p = prog || {};
+  const lset = learnedSet instanceof Set ? learnedSet : new Set(learnedWords(wm.list, pack, p).map(w => w.id));
+  const recs = isObj(p.w) ? p.w : {};
+  const bw = knownCtx(pack, units);
+  const knownCache = new Map();
+  const isKnown = id => {
+    if(knownCache.has(id)) return knownCache.get(id);
+    const v = wordKnownP(recs[id], wm.byId[id], pack, p, bw);
+    knownCache.set(id, v);
+    return v;
+  };
+  let total = 0, seen = 0, known = 0;
+  const freq = new Map();
+  ((passage && passage.sentences) || []).forEach(s => {
+    let occ;
+    if(Array.isArray(s.spans) && s.spans.length){
+      occ = keptSpans(s, wm.byId).map(h => h.id);
+      const inSpans = new Set(occ), extra = new Set();
+      (s.words || []).forEach(id => { if(wm.byId[id] && !inSpans.has(id) && !extra.has(id)){ extra.add(id); occ.push(id); } });
+    } else {
+      occ = (s.words || []).filter(id => wm.byId[id]);
+    }
+    occ.forEach(id => {
+      total++;
+      if(lset.has(id)) seen++;
+      if(isKnown(id)) known++;
+      freq.set(id, (freq.get(id) || 0) + 1);
+    });
+  });
+  const unknownIds = [...freq.keys()].filter(id => !lset.has(id)).sort((a, b) => {
+    const df = freq.get(b) - freq.get(a);
+    if(df !== 0) return df;
+    const oa = wm.order.has(a) ? wm.order.get(a) : Infinity;
+    const ob = wm.order.has(b) ? wm.order.get(b) : Infinity;
+    return oa - ob;
+  });
+  const pct = total ? seen / total : 1;
+  const knownPct = total ? known / total : 1;
+  const cfg = storyFirstConfig(pack);
+  const readyAt = cfg ? cfg.readReady : STORY_READ_READY;
+  return { total, seen, known, pct, knownPct, uniqueTotal: freq.size, unknownIds, newCount: unknownIds.length, ready: pct + 1e-9 >= readyAt };
+}
+function storyLearnPlan(passages, words, pack, prog, units){
+  if(!storyFirstOn(pack)) return null;
+  if(levelGateHold(words, pack, prog, units)) return null;
+  const nn = nextNewSet(words, pack, prog);
+  if(!nn) return null;
+  const lv = nn.lv, p = prog || {};
+  const cfg = storyFirstConfig(pack), size = cfg.learnSize;
+  const done = (isObj(p.read) && isObj(p.read.done)) ? p.read.done : {};
+  const lset = new Set(learnedWords(words, pack, p).map(w => w.id));
+  const wm = wordMapOf(words);
+  const lvList = wordsByLevel(words, pack)[lv] || [];
+  const cands = [];
+  (passages || []).forEach((ps, idx) => {
+    if(!ps || String(ps.lv) !== String(lv) || done[ps.id]) return;
+    const fam = passageFamiliarity(ps, wm.list, p, pack, lset, units);
+    if(!(fam.newCount > 0)) return;
+    cands.push({ p: ps, fam, idx });
+  });
+  cands.sort((a, b) => a.fam.newCount - b.fam.newCount
+    || (Math.abs(b.fam.pct - a.fam.pct) > 1e-12 ? b.fam.pct - a.fam.pct : 0)
+    || a.fam.total - b.fam.total
+    || a.idx - b.idx);
+  if(cands.length){
+    const target = cands[0];
+    const picked = [], pickedSet = new Set();
+    const takeFrom = idsList => {
+      // Stable sort keeps passageFamiliarity's (freq DESC, pack order ASC) tie-break within each level group.
+      const ordered = idsList.slice().sort((a, b) => {
+        const sa = wm.byId[a] && String(wm.byId[a].lv) === String(lv) ? 0 : 1;
+        const sb = wm.byId[b] && String(wm.byId[b].lv) === String(lv) ? 0 : 1;
+        return sa - sb;
+      });
+      for(const id of ordered){
+        if(picked.length >= size) break;
+        if(pickedSet.has(id) || !wm.byId[id]) continue;
+        pickedSet.add(id); picked.push(wm.byId[id]);
+      }
+    };
+    takeFrom(target.fam.unknownIds);
+    const targetPicked = picked.length;
+    // Top up from the next unread stories in the level when finishing a story leaves a tiny 1-2 word tail.
+    for(let i = 1; i < cands.length && picked.length < size; i++) takeFrom(cands[i].fam.unknownIds);
+    const firstInLv = picked.find(w => String(w.lv) === String(lv));
+    const set = firstInLv ? Math.floor(lvList.indexOf(firstInLv) / setSizeOf(pack)) : nn.set;
+    return { lv, set, words: picked, passage: target.p, fam: target.fam, remainingAfter: Math.max(0, target.fam.newCount - targetPicked) };
+  }
+  const batch = nn.words.slice(0, size);
+  return { lv, set: nn.set, words: batch, passage: null, fam: null, remainingAfter: 0 };
+}
+function storyReadyBand(fam, readReady){
+  if(fam.newCount === 0) return 0;
+  if(fam.pct + 1e-9 >= 0.90) return 1;
+  if(fam.pct + 1e-9 >= readReady) return 2;
+  return 3;
+}
+function storyAnchorIndex(passages, pack, prog, done){
+  const ids = levelIds(pack);
+  let anchor = prog && prog.pl != null ? ids.indexOf(String(prog.pl)) : -1;
+  (passages || []).forEach(ps => {
+    if(!ps || !done[ps.id]) return;
+    const i = ids.indexOf(String(ps.lv));
+    if(i > anchor) anchor = i;
+  });
+  return anchor;
+}
+function rankStoryCandidate(a, b, ids, anchor){
+  const ia = ids.indexOf(String(a.p.lv)), ib = ids.indexOf(String(b.p.lv));
+  // Keep surpassed lower levels (e.g. newly added starter micro-stories) behind the learner's active/placed level.
+  if(anchor > 0){
+    const sa = ia >= anchor ? 0 : 1, sb = ib >= anchor ? 0 : 1;
+    if(sa !== sb) return sa - sb;
+  }
+  if(a.band !== b.band) return a.band - b.band;
+  if(a.band < 3){
+    const ra = anchor >= 0 ? (ia >= anchor ? ia - anchor : ids.length + (anchor - ia)) : (ia >= 0 ? ia : Infinity);
+    const rb = anchor >= 0 ? (ib >= anchor ? ib - anchor : ids.length + (anchor - ib)) : (ib >= 0 ? ib : Infinity);
+    if(ra !== rb) return ra - rb;
+    if(Math.abs(b.fam.pct - a.fam.pct) > 1e-12) return b.fam.pct - a.fam.pct;
+    if(a.fam.newCount !== b.fam.newCount) return a.fam.newCount - b.fam.newCount;
+    if(a.fam.total !== b.fam.total) return a.fam.total - b.fam.total;
+    return a.idx - b.idx;
+  }
+  if(a.fam.newCount !== b.fam.newCount) return a.fam.newCount - b.fam.newCount;
+  if(Math.abs(b.fam.pct - a.fam.pct) > 1e-12) return b.fam.pct - a.fam.pct;
+  if(a.fam.total !== b.fam.total) return a.fam.total - b.fam.total;
+  return a.idx - b.idx;
+}
+function storyNextPassage(passages, words, pack, prog, reviewOnly, sn, rng, canListen){
+  const cfg = storyFirstConfig(pack) || { readReady: STORY_READ_READY };
+  const p = prog || {}, list = passages || [];
+  const now = Number.isInteger(sn) ? sn : daySn(p) + 1;
+  const done = (isObj(p.read) && isObj(p.read.done)) ? p.read.done : {};
+  const cands = list.filter(ps => { const r = done[ps.id];
+    return isObj(r) && typeof r.sc === "number" && typeof r.n === "number" && r.s !== now; });
+  if(typeof rng !== "function") rng = seededRng(hashSeed("read:" + now + ":" + Object.keys(done).reduce((a, k) => a + ((isObj(done[k]) && done[k].x) || 0), 0)));
+  let lastS = -Infinity, lastLs = -Infinity;
+  Object.keys(done).forEach(k => { const r = done[k]; if(!isObj(r)) return;
+    if(typeof r.s === "number" && r.s > lastS) lastS = r.s;
+    if(typeof r.ls === "number" && r.ls > lastLs) lastLs = r.ls; });
+  if(lastS > -Infinity && lastLs < lastS){
+    const hear = cands.filter(ps => typeof canListen === "function" && canListen(ps));
+    const never = hear.filter(ps => typeof done[ps.id].ls !== "number");
+    const picked = never.length ? randomMin(never, () => 0, rng) : randomMin(hear, q => done[q.id].ls, rng);
+    if(picked) return { p: picked, reason: "reread", mode: "listen" };
+  }
+  if(!reviewOnly){
+    const wm = wordMapOf(words);
+    const lset = new Set(learnedWords(wm.list, pack, p).map(w => w.id));
+    const ids = levelIds(pack), anchor = storyAnchorIndex(list, pack, p, done);
+    const ready = [];
+    list.forEach((ps, idx) => {
+      if(!ps || done[ps.id]) return;
+      const fam = passageFamiliarity(ps, wm.list, p, pack, lset);
+      if(fam.ready) ready.push({ p: ps, fam, idx, band: storyReadyBand(fam, cfg.readReady) });
+    });
+    if(ready.length){
+      ready.sort((a, b) => rankStoryCandidate(a, b, ids, anchor));
+      return { p: ready[0].p, reason: "new", mode: "read", fam: ready[0].fam };
+    }
+  }
+  const weak = cands.filter(ps => done[ps.id].sc < done[ps.id].n);
+  const picked = randomMin(weak.length ? weak : cands, q => done[q.id].x || 0, rng);
+  return picked ? { p: picked, reason: "reread", mode: "read" } : null;
+}
+function storyCatalog(passages, words, pack, prog, units){
+  const p = prog || {}, list = passages || [];
+  const cfg = storyFirstConfig(pack) || { readReady: STORY_READ_READY };
+  const wm = wordMapOf(words);
+  const lset = new Set(learnedWords(wm.list, pack, p).map(w => w.id));
+  const done = (isObj(p.read) && isObj(p.read.done)) ? p.read.done : {};
+  const ids = levelIds(pack), anchor = storyAnchorIndex(list, pack, p, done);
+  const items = list.map(ps => ({
+    p: ps,
+    fam: passageFamiliarity(ps, wm.list, p, pack, lset, units),
+    done: done[ps.id] || null,
+  }));
+  const unread = items
+    .map((it, idx) => ({ it, idx, p: it.p, fam: it.fam, band: storyReadyBand(it.fam, cfg.readReady) }))
+    .filter(x => !x.it.done);
+  const readyUnread = unread.filter(x => x.fam.ready);
+  readyUnread.sort((a, b) => rankStoryCandidate(a, b, ids, anchor));
+  const pool = readyUnread.length ? readyUnread : unread.slice().sort((a, b) => rankStoryCandidate(a, b, ids, anchor));
+  return { items, ready: readyUnread.map(x => x.it), recommended: pool.length ? pool[0].it : null };
+}
+function capPassageWeakWords(entries, prog, words, pack, cap, pinnedIds, units){
+  const list = (entries || []).map(e => Object.assign({}, e, Array.isArray(e && e.why) ? { why: e.why.slice() } : {}));
+  const wm = wordMapOf(words);
+  const learned = new Set(learnedWords(wm.list, pack, prog || {}).map(w => w.id));
+  const pinned = pinnedIds instanceof Set ? pinnedIds : new Set(pinnedIds || []);
+  const sf = storyFirstConfig(pack);
+  const limit = Number.isInteger(cap) && cap >= 0 ? cap : (sf ? sf.tapCap : Infinity);
+  const gate = levelGateHold(wm.list, pack, prog || {}, units);
+  const ids = levelIds(pack), gateIdx = gate ? ids.indexOf(String(gate.lv)) : -1;
+  const elig = [];
+  list.forEach((e, idx) => {
+    if(!e || !(e.weight > 0)) return;
+    if(learned.has(e.id) || pinned.has(e.id)) return;
+    const w = wm.byId[e.id];
+    const lvIdx = w ? ids.indexOf(String(w.lv)) : -1;
+    // Higher-level taps on gated stories stay lookup-only unless the learner explicitly pinned them.
+    if(gateIdx >= 0 && lvIdx >= gateIdx){ e.weight = 0; return; }
+    elig.push({ idx, lvIdx: lvIdx >= 0 ? lvIdx : Infinity });
+  });
+  if(elig.length > limit){
+    elig.sort((a, b) => a.lvIdx - b.lvIdx || a.idx - b.idx);
+    elig.slice(limit).forEach(x => { list[x.idx].weight = 0; });
+  }
+  return list;
+}
+function markWordKnown(prog, id, words, pack, sn){
+  const wm = wordMapOf(words), w = wm.byId[id];
+  if(!w || !prog) return null;
+  const rec = ensureWordRec(prog, wm.list, pack, id);
+  const bar = knownBarAt(wordTier(w, pack));
+  rec.r = Math.max(rec.r || 0, WORD_MASTERED);
+  rec.s = Math.max(rec.s || 0, WORD_MASTERED);
+  delete rec.prov; delete rec.d; delete rec.k;
+  critRemove(prog, id);
+  const sOrd = Number.isInteger(sn) && sn > 0 ? sn : daySn(prog);
+  if(!isObj(rec.p)) rec.p = {};
+  wordPairs(w, pack).forEach(pair => { rec.p[pair] = [Math.max(pairState(rec, pair).s, bar), sOrd]; });
+  settleSetCounter(prog, wm.list, pack, w.lv);
+  return rec;
 }
 // Listen mode (docs/PACK_SCHEMA.md "passages.json", Listening pass): the rotation's pick says the mode.
 function readPassMode(r, prog, canListen, pack){
@@ -3363,7 +3636,7 @@ function nextStage(pack, words, units, prog, sunits){
 const lagOn = pack => { const c = charsConfig(pack); return !!(c && c.learn === "lag"); };
 function lagUnits(pack, words, units, prog){ return newCharUnits(units, learnedWords(words, pack, prog || {}), prog, pack, Infinity); }
 function lagStage(pack, words, units, prog, path){
-  const cfg = charsConfig(pack), el = lagUnits(pack, words, units, prog);
+  const cfg = effCharCfg(pack), el = lagUnits(pack, words, units, prog);
   const w = (path || stagePath(pack, words, units, prog)).find(s => s.kind === "words" && !s.done && !s.gated) || null;
   if(cfg.start && w && learnedWords(words, pack, prog || {}).length < cfg.start) return w;
   const n = cfg.ramp ? lagLevelUnits(pack, el).length : el.length;
@@ -3394,7 +3667,7 @@ function lagSize(cfg, units, prog, pack, el){
   return pos ? pos.size : cfg.setSize;
 }
 function lagCharSet(pack, words, units, prog, ids){
-  const cfg = charsConfig(pack), all = units || [], recs = charRecs(prog);
+  const cfg = effCharCfg(pack), all = units || [], recs = charRecs(prog);
   const el = lagUnits(pack, words, all, prog);
   let list = cfg.ramp ? lagLevelUnits(pack, el).slice(0, lagSize(cfg, all, prog, pack, el)) : el.slice(0, lagSize(cfg, all, prog));
   if(ids){ const by = new Map(all.map(u => [u.id, u])); list = Array.isArray(ids) ? ids.map(id => by.get(id)) : []; if(!list.every(Boolean)) return null; }
@@ -4886,6 +5159,7 @@ const API = { shuffle, escapeHtml, gloss, firstTwoWords, normKey,
   markRec, WORD_HOLD, markWordRec, typedWordDue, weakScore, weakFirst, provPick, learnedWords, EXAM_SIZE, EXAM_MIX, CRIT_SLOTS, critMap, critHas, critAdd, critRemove, critWords, critSettle, critPick, critPre, examLevels, examResult, examRecord, examReady, examSeen, noteExamSeen, EXAM_SENT_CRIT, EXAM_CRIT_MAX, examMissWords, examAgo, examPlan, EXAM_MIX_LEVEL, EXAM_MIX_EARLIER, EXAM_NUMBERED, EXAM_REPEAT_FROM, EXAM_PASS, examNumbered, examHist, examCount, examLock, examCritLeft, examPasses, examPassPlan, examPassApply, seededRng, hashSeed, counterOrder, levelNewSet, nextNewSet, LEVEL_GATE, placedProv, wordKnownP, levelKnownPct, levelGateHold, levelGateNote, nextNewSetOpen, levelExamOn, wordKnownX, knownCtx, settleSetCounter, hearableKinds, pinPrefixRecords, ensureWordRec, currentLevelIndex, availableSentences,
   PRODUCTION_KINDS, MISS_KINDS, applyMissedKinds, markMissKind, REVIEW_SIZE, REVIEW_PRODUCTION_SHARE, kindMix, buildReviewPlan, buildRecallPlan, sentenceKind,
   READ_UNLOCK, READ_WEIGHT, READ_REREAD_DAYS, readState, readingLevels, updateReadUnlocks, suggestPassage, nextReadItem, readPassMode, passageForPass, listenAudioOnly, passageLength, passageSegments,
+  STORY_LEARN_SIZE, STORY_CHAR_SIZE, STORY_READ_READY, STORY_TAP_CAP, storyFirstConfig, storyFirstOn, passageFamiliarity, storyLearnPlan, storyNextPassage, storyCatalog, capPassageWeakWords, markWordKnown,
   gradeQuestion, passageWeakWords, applyWeakWords, markPassageDone, readingStats, readingSpeed, readTimeKeep, passageUnits, progressMapOn, progressMapGoals, progressPosition, goalPosition, goalPositions, levelPosition, currentGoal, GOAL_DONE, recordProgressMap, sessionsToGo, PM_KEEP, sessionsToGoX, levelOpensIn, etaGain, etaKnown, etaCurveAt, etaPlaced, SETTLED, levelSettled, unitAtTarget, progressTotals, progressVisit, progressDeltas, noteProgressVisit, recentMisses, WEEK_SESSIONS,
   CHARS_PROG_VERSION, CHAR_SET_SIZE, CHAR_MASTERED, CHAR_BARE, REVIEW_SIZE_CHARS, CHAR_KINDS, charsConfig,
   BARE_PAIR, BARE_BOOST, bareBoost, bareByPairOn, wordKnownBare, pairBare, pairJudge, defaultCharsProg, validateCharsShape, normalizeCharsProg, ensureChars, charRecs, markChar, settleUnitProv, answerCharChoice, setCharOrder, seedCharOrder, charOrder, setCharMode, typedBareOn, TYPED_WRITTEN_KINDS, typedUnitWords, markUnitTyped, bareWord, typedUnitDue,

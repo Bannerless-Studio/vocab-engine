@@ -282,6 +282,23 @@ def check_pack(pack, rep):
             rep.err("pack.pronFirst must be a boolean")
         elif pack["pronFirst"] and "characters" not in pack:
             rep.warn("pack.pronFirst is true but pack.characters is absent: it has no effect")
+    if "storyFirst" in pack:
+        sf = pack["storyFirst"]
+        if sf is True:
+            pass
+        elif isinstance(sf, dict):
+            extra = set(sf) - {"learnSize", "charSize", "readReady", "tapCap"}
+            if extra:
+                rep.err(f"pack.storyFirst has unknown keys {sorted(extra)} (only learnSize, charSize, readReady, tapCap are allowed)")
+            for k in ("learnSize", "charSize"):
+                if k in sf and not (isinstance(sf[k], int) and not is_bool(sf[k]) and sf[k] > 0):
+                    rep.err(f"pack.storyFirst.{k} must be a positive integer")
+            if "readReady" in sf and not (is_num(sf["readReady"]) and 0 < sf["readReady"] <= 1):
+                rep.err("pack.storyFirst.readReady must be a number in (0, 1]")
+            if "tapCap" in sf and not (isinstance(sf["tapCap"], int) and not is_bool(sf["tapCap"]) and sf["tapCap"] >= 0):
+                rep.err("pack.storyFirst.tapCap must be a non-negative integer")
+        else:
+            rep.err("pack.storyFirst must be true or an object {learnSize?, charSize?, readReady?, tapCap?}")
     return idset, char_levels
 
 
@@ -1037,6 +1054,8 @@ def check_passages(passages, levels, by_id, rep, char_word0=None):
         for f in ("title", "text"):
             if not is_str(p.get(f)):
                 rep.err(f"{where}.{f} must be a non-empty string")
+        if "titleEn" in p and not is_str(p["titleEn"]):
+            rep.err(f"{where}.titleEn must be a non-empty string when present")
         if "src" in p and not is_str(p["src"]):
             rep.err(f"{where}.src must be a non-empty string when present")
         sents = p.get("sentences")
@@ -1568,6 +1587,8 @@ def validate(packdir):
     check_lessons(pack, lessons, rep)
     check_pron_aids_data(pack, words, lessons, rep)
     check_passages(passages, levels, by_id, rep, char_word0=char_word0 if has_pack_chars else None)
+    if isinstance(pack, dict) and (pack.get("storyFirst") is True or isinstance(pack.get("storyFirst"), dict)) and not passages:
+        rep.warn("pack.storyFirst is set but passages.json is absent or empty")
     check_audio_data(pack, words if isinstance(words, list) else [], sents if isinstance(sents, list) else [],
                      passages if isinstance(passages, list) else [], script, rep,
                      site_dir=os.path.dirname(os.path.abspath(packdir.rstrip("/\\"))))
