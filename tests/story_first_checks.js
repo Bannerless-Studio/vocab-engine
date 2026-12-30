@@ -650,10 +650,10 @@ async function bootApp(o) {
   };
   const ls = o.ls || memStore();
   const fnBody = `${bodySrc}\nreturn { prog: () => prog, RD: () => RD, tab: () => tab, STORY_FIRST, clickTab: t => { const b = document.querySelector('#tabs button[data-t="' + t + '"]'); if (b) b.click(); }, el: id => document.getElementById(id), doc: document, startPassage, sessionRecord, sessionResume, todayStepState: () => todayStepState, todayStep };`;
-  const names = ["window", "document", "innerHeight", "scrollBy", "localStorage", "sessionStorage", "navigator", "location", "matchMedia", "Audio", "SpeechSynthesisUtterance", "confirm", "alert", "setTimeout", "clearTimeout", "PACK", "WORDS", "SENTENCES", "PASSAGES", "PATTERNS", "LESSONS", "CHARACTERS"];
+  const names = ["window", "document", "innerHeight", "scrollBy", "localStorage", "sessionStorage", "navigator", "location", "matchMedia", "requestAnimationFrame", "Audio", "SpeechSynthesisUtterance", "confirm", "alert", "setTimeout", "clearTimeout", "PACK", "WORDS", "SENTENCES", "PASSAGES", "PATTERNS", "LESSONS", "CHARACTERS"];
   const args = [
     win, document, o.height || 844, () => {}, ls, memStore(), { userAgent: "Chrome" }, { protocol: "https:", search: "", href: "https://example.com/" },
-    () => ({ matches: false }), function() { return { play() { audioPlayed.push(this.src || "audio"); return Promise.resolve(); }, pause() {} }; }, win.SpeechSynthesisUtterance,
+    () => ({ matches: false }), fn => setTimeout(fn, 0), function() { return { play() { audioPlayed.push(this.src || "audio"); return Promise.resolve(); }, pause() {} }; }, win.SpeechSynthesisUtterance,
     () => true, () => {}, (f) => setTimeout(f, 0), clearTimeout,
     o.pack, o.words, o.sentences, o.passages, o.patterns, o.lessons, o.characters,
   ];
@@ -697,18 +697,50 @@ async function bootApp(o) {
     check("UI flag-on: boot does NOT create prog.read.disp",
       !(api.prog().read && "disp" in api.prog().read));
     const todayHtml = api.el("panel").innerHTML;
-    check("UI today (Day 1): shows #sfHero, #sfReadNow, and New words before Review",
+    check("UI today (Day 1): #sfHero appears before onboarding hints, Story precedes New words, button says Start story",
       todayHtml.includes('id="sfHero"') && todayHtml.includes('id="sfReadNow"')
-      && todayHtml.indexOf("<span>New words</span>") > -1
-      && todayHtml.indexOf("<span>New words</span>") < todayHtml.indexOf("<span>Review</span>"));
-    // Click Read now -> opens passage reader immediately
-    api.el("sfReadNow").click();
+      && todayHtml.indexOf('id="sfHero"') < todayHtml.indexOf('id="hintPlace"')
+      && todayHtml.indexOf('id="sfHero"') < todayHtml.indexOf('id="hintSounds"')
+      && todayHtml.indexOf("<span>Story</span>") > -1
+      && todayHtml.indexOf("<span>Story</span>") < todayHtml.indexOf("<span>New words</span>")
+      && todayHtml.indexOf("<span>New words</span>") < todayHtml.indexOf("<span>Review</span>")
+      && api.el("go").textContent === "Start story"
+      && /<ruby>/.test(todayHtml),
+      JSON.stringify({ go: api.el("go") && api.el("go").textContent, heroIdx: todayHtml.indexOf('id="sfHero"'), hintPlaceIdx: todayHtml.indexOf('id="hintPlace"'), storyIdx: todayHtml.indexOf("<span>Story</span>"), ruby: /<ruby>/.test(todayHtml) }));
+    // Click Start story on Day 1 -> opens Story Reader immediately as Step 0 (NOT vocabTeach!)
+    api.el("go").click();
+    check("UI today (Day 1): clicking Start story opens Story Reader immediately on Step 0",
+      api.tab() === "today" && !!api.RD() && api.RD().today === true && api.RD().sfWarmup === true
+      && !!api.el("wpop") && !!api.el("sfPlay") && api.el("panel").innerHTML.includes("sf-tip")
+      && api.todayStepState().at === 0);
+    // Tap a word during Step 0 warmup, complete questions -> Step 1 opens vocabTeach for that story
+    const pbox0 = api.el("pbox");
+    const firstWordEl = pbox0.querySelector(".pw");
+    if (firstWordEl) pbox0._listeners.click.forEach(f => f({ target: firstWordEl }));
+    api.el("rdone").click();
+    const qs0 = api.RD().p.questions.length;
+    for (let i = 0; i < qs0; i++) {
+      const o0 = api.el("o");
+      o0.children[0].click();
+      api.el("nx").click();
+    }
+    check("UI today (Day 1): Step 0 warmup results do not bloat Session 1 with unlearned taps",
+      !api.el("weak"));
+    api.el("rcont").click();
+    check("UI today (Day 1): after Step 0 Story, Step 1 opens New words from that story",
+      api.RD() === null && api.todayStepState().at === 1 && !!api.el("dr")
+      && api.el("panel").innerHTML.includes("From ")
+      && api.el("tl").children.filter(c => c.classList.contains("rowset")).length === core.storyFirstConfig(PACK_ON).learnSize,
+      JSON.stringify({ at: api.todayStepState() && api.todayStepState().at, hasDr: !!api.el("dr"), rows: api.el("tl") && api.el("tl").children.filter(c => c.classList.contains("rowset")).length }));
+    // Reset to Today via fresh boot to test #sfReadNow & Read library cleanly
+    const fresh2 = await bootApp(Object.assign({ pack: PACK_ON }, baseData));
+    fresh2.api.el("sfReadNow").click();
     check("UI today: #sfReadNow jumps to Read tab passage reader",
-      api.tab() === "read" && !!api.RD() && !!api.el("wpop") && !!api.el("sfPlay"));
+      fresh2.api.tab() === "read" && !!fresh2.api.RD() && !!fresh2.api.el("wpop") && !!fresh2.api.el("sfPlay"));
     // Check Read library default filter on Day 1 (HSK 1, fewest-newCount story first)
-    api.clickTab("read");
-    const readHtml = api.el("panel").innerHTML;
-    const firstPid = (api.el("panel").querySelector(".sf-row") || {}).dataset;
+    fresh2.api.clickTab("read");
+    const readHtml = fresh2.api.el("panel").innerHTML;
+    const firstPid = (fresh2.api.el("panel").querySelector(".sf-row") || {}).dataset;
     const hsk1Top = core.storyCatalog(PASSAGES_JS, WORDS_JS, PACK_ON, fresh(PACK_ON), CHARS_JS)
       .items.filter(it => it.p.lv === "1")
       .sort((a, b) => a.fam.newCount - b.fam.newCount || b.fam.pct - a.fam.pct || a.fam.total - b.fam.total)[0];
@@ -717,7 +749,7 @@ async function bootApp(o) {
       && /data-sff="1"[^>]*aria-selected="true"/.test(readHtml)
       && firstPid && hsk1Top && firstPid.pid === hsk1Top.p.id,
       { got: firstPid && firstPid.pid, want: hsk1Top && hsk1Top.p.id });
-    check("UI read (Day 1): localStorage untouched by browsing", ls.getItem(core.storageKey(PACK_ON)) === null);
+    check("UI read (Day 1): localStorage untouched by browsing", fresh2.ls.getItem(core.storageKey(PACK_ON)) === null);
   }
 
   // 3. Owner progress: Today, Read (HSK 4 open!), Reader controls, Floating Popover (#wpop), Session Resume
@@ -728,6 +760,21 @@ async function bootApp(o) {
     const { api, win, document, spoken, audioPlayed } = await bootApp(Object.assign({ pack: PACK_ON, ls, width: 1200, height: 800 }, baseData));
     check("UI owner: boot does NOT mutate owner progress",
       JSON.stringify(api.prog()) === JSON.stringify(JSON.parse(rawOwner)));
+    // Owner Today: Story/Listen comes before Characters, and clicking Start opens the story first
+    {
+      const lsOwnerStart = memStore();
+      lsOwnerStart.setItem(core.storageKey(PACK_ON), rawOwner);
+      const os = await bootApp(Object.assign({ pack: PACK_ON, ls: lsOwnerStart, width: 390, height: 844 }, baseData));
+      const h = os.api.el("panel").innerHTML;
+      const storyIdx = Math.min(...[h.indexOf("<span>Story</span>"), h.indexOf("<span>Listen</span>")].filter(i => i >= 0));
+      const charIdx = h.indexOf("<span>Characters</span>");
+      check("UI owner today: Story/Listen precedes Characters and Start opens story immediately",
+        storyIdx >= 0 && charIdx > storyIdx
+        && (os.api.el("go").textContent === "Start story" || os.api.el("go").textContent === "Start listening"));
+      os.api.el("go").click();
+      check("UI owner today: clicking Start enters passage Step 0 (not Characters)",
+        !!os.api.RD() && os.api.RD().today === true && os.api.todayStepState().at === 0);
+    }
     // Read tab: HSK 4 is open & clickable
     api.clickTab("read");
     const hsk4Btn = api.el("panel").querySelector('[data-sff="4"]');

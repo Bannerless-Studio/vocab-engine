@@ -408,7 +408,7 @@
     .tabs{position:sticky;left:auto;right:auto;bottom:12px;transform:none;width:640px;max-width:100vw;margin:12px auto 0;padding-bottom:0;border:1px solid var(--line);border-radius:16px}
   }
   /* Story-first UI (pack.storyFirst): strictly scoped under :root[data-storyfirst]. */
-  :root[data-storyfirst] .sf-hero{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  :root[data-storyfirst] .sf-hero{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px}
   :root[data-storyfirst] .sf-hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
   :root[data-storyfirst] .sf-hero-title{font-size:22px;font-weight:600;line-height:1.45;margin:0}
   :root[data-storyfirst] .sf-hero-title .hasruby{line-height:2.1}
@@ -419,6 +419,10 @@
   :root[data-storyfirst] .sf-hero-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:2px}
   :root[data-storyfirst] .sf-hero-status{font-size:14px;color:var(--ink)}
   :root[data-storyfirst] .sf-read-now{flex:0 0 auto;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:500}
+  :root[data-storyfirst] .sf-hints{display:flex;flex-direction:column;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+  :root[data-storyfirst] .sf-hint-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;color:var(--mute)}
+  :root[data-storyfirst] .sf-hint-row button{flex:0 0 auto;min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);font:inherit;font-size:13px;white-space:nowrap}
+  :root[data-storyfirst] .sf-tip{margin:0 0 10px;font-size:13px;color:var(--mute);line-height:1.45}
   :root[data-storyfirst] .sf-teach-en{margin:-8px 0 10px!important;color:var(--mute);font-size:14px}
   :root[data-storyfirst] #sfRec{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px;display:flex;flex-direction:column;gap:8px}
   :root[data-storyfirst] #sfRec .next{margin-top:6px}
@@ -785,8 +789,8 @@ document.documentElement.setAttribute("data-appview", "v2");
 const setTitle = t => { $("htitle").textContent = t; };
 const VOICE_NOTICE_V2 = "No voice for this language in this browser. Listening items show the word instead.";
 const TODAY_STEP_TITLE = ["Review", "Learn", "Listen", "Recall", "Sentences", "Read"];
-const TODAY_STEP_TITLE_SF = ["New words", "Story", "Review", "Listen", "Recall", "Sentences"];
-const todayStepTitle = (s, listen) => STORY_FIRST ? (s === 1 && listen ? "Listen" : TODAY_STEP_TITLE_SF[s] || "Today") : (s === 5 && listen ? "Listen" : TODAY_STEP_TITLE[s] || "Today");
+const TODAY_STEP_TITLE_SF = ["Story", "New words", "Review", "Listen", "Recall", "Sentences"];
+const todayStepTitle = (s, listen) => STORY_FIRST ? (s === 0 && listen ? "Listen" : TODAY_STEP_TITLE_SF[s] || "Today") : (s === 5 && listen ? "Listen" : TODAY_STEP_TITLE[s] || "Today");
 // appView: VC.progressTotals at Start, in memory only (no progress field): Session done reports what
 // moved since. A reload mid-session drops it and Session done shows its title alone.
 let sessBase = null;
@@ -2079,7 +2083,13 @@ function sessionRecord(){
   if(rec.tab === "today"){
     const t = todayStepState; if(!t || t.at == null) return null;
     rec.today = { step: t.step, at: t.at, hasRead: "read" in t, read: t.read ? Object.assign({}, t.read, { p: t.read.p.id }) : null };
-    if(STORY_FIRST && t.sfTargetPid) rec.today.sfPid = t.sfTargetPid;
+    if(STORY_FIRST){
+      if(t.sfTargetPid) rec.today.sfPid = t.sfTargetPid;
+      if(Array.isArray(t.sfLearnIds) && t.sfLearnIds.length) rec.today.sfIds = t.sfLearnIds.slice();
+      if(t.sfStoryPid) rec.today.sfSPid = t.sfStoryPid;
+      if(t.sfStoryMode) rec.today.sfSMode = t.sfStoryMode;
+      if(t.sfStoryWarmup) rec.today.sfSWarm = true;
+    }
     // characters.learn "lag": sets are dynamic, so the set is kept by its unit ids.
     if(t.snap && t.snap.stage && t.snap.stage.lag && t.snap.cset) rec.today.cu = t.snap.cset.ids;
     if(typedSession.size) rec.today.tw = [...typedSession];
@@ -2130,6 +2140,10 @@ function sessionResume(forTab){
       const t = rec.today; today = { step: t.step, at: t.at };
       if(t.hasRead) today.read = t.read ? Object.assign({}, t.read, { p: passageById(t.read.p) }) : null;
       if(t.sfPid) today.sfTargetPid = t.sfPid;
+      if(Array.isArray(t.sfIds)) today.sfLearnIds = t.sfIds.filter(id => typeof id === "string");
+      if(t.sfSPid) today.sfStoryPid = t.sfSPid;
+      if(t.sfSMode) today.sfStoryMode = t.sfSMode;
+      if(t.sfSWarm) today.sfStoryWarmup = true;
       if(t.cu) today.snap = VC.lagResume(takeSnapshot(), PACK, WORDS, CHAR_LIST, prog, t.cu);
       typedSession.clear(); if(Array.isArray(t.tw)) t.tw.forEach(id => { if(typeof id === "string") typedSession.add(id); });
       patternSession.clear(); if(PATTERNS_ON && Array.isArray(t.pt)) t.pt.forEach(id => { if(typeof id === "string") patternSession.add(id); });
@@ -2697,18 +2711,28 @@ function todayRender(){
   const idle = pz && !g.review && !g.listen && !g.recall && !g.sentences && !readNext && !sessStore.get("today");
   const xNotice = showScriptNotice();
   const sfLearn = STORY_FIRST && !pz && (!snap || (snap.stage && snap.stage.kind === "words")) ? VC.storyLearnPlan(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST) : null;
-  const sfHeroP = STORY_FIRST && !idle && !choice && !xChoice ? ((sfLearn && sfLearn.passage) || (readNext && readNext.p) || (VC.storyCatalog(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST).recommended || {}).p || null) : null;
-  const sfHeroListen = !!(sfHeroP && readNext && readNext.p === sfHeroP && readNext.mode === "listen");
+  const sfStory = STORY_FIRST && !idle && !choice && !xChoice ? (
+    readNext ? { p: readNext.p, mode: readNext.mode, warmup: false }
+      : (!pz && sfLearn && sfLearn.passage ? { p: sfLearn.passage, mode: "read", warmup: true } : null)
+  ) : null;
+  const sfHeroP = STORY_FIRST && !idle && !choice && !xChoice ? ((sfStory && sfStory.p) || (VC.storyCatalog(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST).recommended || {}).p || null) : null;
+  const sfHeroListen = !!(sfStory && sfStory.p === sfHeroP && sfStory.mode === "listen");
+  const sfHeroWarmup = !!(sfStory && sfStory.p === sfHeroP && sfStory.warmup);
+  const sfHintsHTML = STORY_FIRST && (showPlaceHint || showSoundsHint)
+    ? `<div class="sf-hints">${showPlaceHint ? `<div class="sf-hint-row"><span>Already know some ${ui(PACK.name.replace(/\s*\([^)]*\)\s*$/, ""))}?</span><button type="button" id="hintPlace">Placement test</button></div>` : ""}${showSoundsHint ? `<div class="sf-hint-row"><span>New to pinyin &amp; tones?</span><button type="button" id="hintSounds">Sounds lesson</button></div>` : ""}</div>`
+    : "";
+  const goLabel = STORY_FIRST && sfStory ? (sfStory.mode === "listen" ? "Start listening" : "Start story") : "Start";
   setTitle("Today");
   P.innerHTML = `<div class="drill-body top">${samsungNoticeHTML}${legacyNotice ? `<div class="stmt" id="legacyNotice">${legacyNotice}<button class="ghost" id="legacyOk" style="margin-top:8px">OK</button></div>` : ""}${legacyFail ? `<div class="stmt" id="legacyFail">${legacyFailHTML(legacyFail)}<button class="ghost" id="legacySkip" style="margin-top:8px">Start without it</button></div>` : ""}${xNotice ? `<div class="stmt" id="scriptNotice">A script primer is available. Turn it on in Progress.<button class="ghost" id="scriptNoticeOk" style="margin-top:8px">OK</button></div>` : ""}${xChoice ? scriptChoiceHTML() : ""}
-    ${showPlaceHint ?`<div class="stmt">New here? Placement finds where to start.<button class="next" id="hintPlace" style="margin-top:8px">Take the placement test</button></div>` : ""}${choice && !xChoice ? charChoiceHTML() : ""}
-    ${showSoundsHint ? `<div class="stmt">${PACK.soundsHint ? ui(PACK.soundsHint) : `A few short lessons explain how ${ui(PACK.name)} sounds and is written.`}<button class="next" id="hintSounds" style="margin-top:8px">Start the first lesson</button></div>` : ""}
-    ${sfHeroP ? sfHeroHTML(sfHeroP, sfLearn, readNext, sfHeroListen) : ""}
-    ${idle ? `<p class="q">Nothing to review yet.</p>` : todayPlanV2({ n, pz, g, snap, nn, pk, readNext, sfLearn })}
-    </div>${choice ? "" : idle ? `<div class="actions"><button class="next" id="unpause">Turn new material on</button></div>` : `<div class="actions"><button class="next" id="go">Start</button></div>`}`;
+    ${!STORY_FIRST && showPlaceHint ? `<div class="stmt">New here? Placement finds where to start.<button class="next" id="hintPlace" style="margin-top:8px">Take the placement test</button></div>` : ""}${choice && !xChoice ? charChoiceHTML() : ""}
+    ${!STORY_FIRST && showSoundsHint ? `<div class="stmt">${PACK.soundsHint ? ui(PACK.soundsHint) : `A few short lessons explain how ${ui(PACK.name)} sounds and is written.`}<button class="next" id="hintSounds" style="margin-top:8px">Start the first lesson</button></div>` : ""}
+    ${sfHeroP ? sfHeroHTML(sfHeroP, sfLearn, readNext, sfHeroListen, sfHeroWarmup) : ""}
+    ${idle ? `<p class="q">Nothing to review yet.</p>` : todayPlanV2({ n, pz, g, snap, nn, pk, readNext, sfLearn, sfStory })}
+    ${sfHintsHTML}
+    </div>${choice ? "" : idle ? `<div class="actions"><button class="next" id="unpause">Turn new material on</button></div>` : `<div class="actions"><button class="next" id="go">${goLabel}</button></div>`}`;
   if(legacyNotice) $("legacyOk").onclick = () => { legacyNotice = null; todayRender(); };
   if(legacyFail) $("legacySkip").onclick = () => { legacyFail = null; storeReadOnly = false; store.save(); todayRender(); };
-  if($("sfReadNow") && sfHeroP) $("sfReadNow").onclick = () => { switchToTab("read", "Read"); startPassage(sfHeroP, false, sfHeroListen ? "listen" : "read"); };
+  if($("sfReadNow") && sfHeroP) $("sfReadNow").onclick = () => { switchToTab("read", "Read"); startPassage(sfHeroP, false, sfHeroListen ? "listen" : "read", sfHeroWarmup); };
   if($("pmap")){ const go = () => document.querySelector('#tabs button[data-t="progress"]').click(); $("pmap").onclick = go; $("pmap").onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } }; }
   if($("examReady")) $("examReady").onclick = () => document.querySelector('#tabs button[data-t="test"]').click();
   if(showPlaceHint) $("hintPlace").onclick = enterPlacementFromToday;
@@ -2726,28 +2750,34 @@ function todayRender(){
     return;
   }
   if(idle){ $("unpause").onclick = () => { VC.setPause(prog, false); store.save(); todayRender(); }; return; }
-  $("go").onclick = () => { sessBase = pvTotals(); todayStepState = HAS_STAGES ? (todayPrep ? { step:0, snap: todayPrep.snap, review: todayPrep.review } : { step:0, snap: takeSnapshot() }) : { step:0 }; if(!STORY_FIRST) todayStepState.read = readNext; todayPrep = null; typedSession.clear(); patternSession.clear(); if(VC.daySessionStart(prog, PACK)) store.save(); todayStep(); };
+  $("go").onclick = () => {
+    sessBase = pvTotals();
+    todayStepState = HAS_STAGES ? (todayPrep ? { step:0, snap: todayPrep.snap, review: todayPrep.review } : { step:0, snap: takeSnapshot() }) : { step:0 };
+    if(!STORY_FIRST) todayStepState.read = readNext;
+    else {
+      if(sfStory){ todayStepState.sfStoryPid = sfStory.p.id; todayStepState.sfStoryMode = sfStory.mode; todayStepState.sfStoryWarmup = !!sfStory.warmup; }
+      if(sfLearn){ todayStepState.sfTargetPid = sfLearn.passage ? sfLearn.passage.id : null; todayStepState.sfLearnIds = (sfLearn.words || []).map(w => w.id); }
+    }
+    todayPrep = null; typedSession.clear(); patternSession.clear(); if(VC.daySessionStart(prog, PACK)) store.save(); todayStep();
+  };
   // A parked Today session (Today re-tapped, Escape) is resumed, never restarted.
   if(sessStore.get("today")){ const start = $("go").onclick; $("go").textContent = "Resume"; $("go").onclick = () => { if(!sessionResume("today")) start(); }; }
 }
-function sfHeroHTML(p, sfLearn, readNext, isListen){
+function sfHeroHTML(p, sfLearn, readNext, isListen, isWarmup){
   const fam = VC.passageFamiliarity(p, WORDS, prog, PACK, undefined, CHAR_LIST);
   const pct = Math.round(fam.pct * 100);
   let status;
   if(isListen) status = "Listening pass";
-  else if(sfLearn && sfLearn.passage === p){
-    status = sfLearn.remainingAfter === 0
-      ? `${sfLearn.words.length} new word${sfLearn.words.length === 1 ? "" : "s"} → ready to read`
-      : `${sfLearn.words.length} of ${sfLearn.fam.newCount} new words today`;
-  } else if(fam.newCount === 0) status = "Ready to read";
-  else status = `${fam.newCount} new word${fam.newCount === 1 ? "" : "s"}`;
+  else if(isWarmup) status = fam.newCount > 0 ? `${fam.newCount} new word${fam.newCount === 1 ? "" : "s"} · tap any word while reading` : "Ready to read";
+  else if(fam.newCount === 0) status = "Ready to read";
+  else status = `${fam.newCount} new word${fam.newCount === 1 ? "" : "s"} · ready to read`;
   return `<section class="sf-hero" id="sfHero">
     <div class="sf-hero-top">
       <div style="min-width:0;flex:1">
         <h2 class="sf-hero-title">${sfTitleHTML(p)}</h2>
         ${p.titleEn ? `<p class="sf-hero-en">${escapeHtml(p.titleEn)}</p>` : ""}
       </div>
-      <button type="button" class="sf-read-now" id="sfReadNow">${isListen ? "Listen now" : "Read now"}</button>
+      <button type="button" class="sf-read-now" id="sfReadNow">${isListen ? "Listen" : "Read"}</button>
     </div>
     <div class="sf-hero-meta"><span>${escapeHtml(levelLabel(p.lv))}</span><span class="sf-fam${fam.ready ? " ok" : ""}">${pct}% familiar</span></div>
     <div class="pvb" role="img" aria-label="${pct}% familiar"><i class="pvm" style="width:${pct}%"></i></div>
@@ -2758,29 +2788,28 @@ function sfHeroHTML(p, sfLearn, readNext, isListen){
 // patterns, the passage title, without its show-written tap: the passage has it) or why it is skipped. Counts are in the header while a step runs; the path
 // strip, every level bar and the learned total are on Progress.
 function todayPlanV2(o){
-  const { n, pz, g, snap, nn, pk, readNext, sfLearn } = o;
+  const { n, pz, g, snap, nn, pk, readNext, sfLearn, sfStory } = o;
   const gs = gateSentence();
+  const sameStory = !!(sfStory && sfLearn && sfLearn.passage && sfStory.p.id === sfLearn.passage.id);
   const learn = sfLearn && sfLearn.passage
-    ? `${sfLearn.words.length} word${sfLearn.words.length === 1 ? "" : "s"} for ${tf(sfLearn.passage.title)}`
+    ? `${sfLearn.words.length} word${sfLearn.words.length === 1 ? "" : "s"} ${sameStory ? "from" : "for"} ${tf(sfLearn.passage.title)}`
     : sfLearn
       ? `${sfLearn.words.length} word${sfLearn.words.length === 1 ? "" : "s"}, ${escapeHtml(levelLabel(sfLearn.lv))}`
       : (snap ? (snapLearns(snap) ? ui(snapLearnLine(snap)) : gs ? "" : "everything covered") : nn ? ui(`${levelLabel(nn.lv)}, set ${nn.set+1}`) : gs ? "" : "everything covered");
   let steps;
   if(STORY_FIRST){
     const learnLabel = snap && snap.stage && snap.stage.kind === "chars" ? "Characters" : "New words";
-    const readyAfterLearn = !pz && sfLearn && sfLearn.passage && sfLearn.remainingAfter === 0;
-    const storyP = (readNext && readNext.p) || (readyAfterLearn ? sfLearn.passage : null);
-    const storyLabel = readNext && readNext.mode === "listen" ? "Listen" : "Story";
-    const storyDesc = !storyP ? "" : (readyAfterLearn && sfLearn.passage === storyP ? `${tf(storyP.title)} (ready after New words)` : tf(storyP.title));
+    const storyP = sfStory ? sfStory.p : null;
+    const storyLabel = sfStory && sfStory.mode === "listen" ? "Listen" : "Story";
+    const storyDesc = !storyP ? "" : tf(storyP.title);
     steps = [
-      [learnLabel, learn + (gs ? `<div class="pvs pvgate">${escapeHtml(gs)}</div>` : "")],
       ...(storyP ? [[storyLabel, storyDesc]] : []),
+      ...(!pz ? [[learnLabel, learn + (gs ? `<div class="pvs pvgate">${escapeHtml(gs)}</div>` : "")]] : []),
       ["Review", g.review ? "" : ui(snap && snap.stage && snap.stage.kind === "script" ? "skipped until a set is learned" : "skipped until 5+ words are learned")],
       ["Listen", g.listen ? "" : "skipped until something is learned"],
       ["Recall", g.recall ? "" : "skipped until something is learned"],
       ["Sentences", g.sentences ? (pk ? `${pk} pattern${pk > 1 ? "s" : ""}` : "") : "skipped until 8+ sentences are available"]
     ];
-    if(pz) steps.splice(0, 1);
   } else {
     steps = [
       ["Review", g.review ? "" : ui(snap && snap.stage && snap.stage.kind === "script" ? "skipped until a set is learned" : "skipped until 5+ words are learned")],
@@ -2838,15 +2867,49 @@ function todayStep(){
       return true;
     }
     if(g.learn && STORY_FIRST){
-      const sfPlan = VC.storyLearnPlan(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST);
-      if(sfPlan && sfPlan.words && sfPlan.words.length){
-        todayStepState.sfTargetPid = sfPlan.passage ? sfPlan.passage.id : null;
-        const list = sfPlan.words, lvs = [...new Set(list.map(w => w.lv))];
-        vocabTeach(list, sfPlan.lv, () => {
+      let list = [], targetP = null, learnLv = null, learnSet = null;
+      if(Array.isArray(todayStepState.sfLearnIds) && todayStepState.sfLearnIds.length){
+        targetP = todayStepState.sfTargetPid ? (PASSAGE_LIST.find(p => p.id === todayStepState.sfTargetPid) || null) : null;
+        const picked = new Set();
+        todayStepState.sfLearnIds.forEach(id => {
+          const w = WORDS_BY_ID[id];
+          if(w && !prog.w[id] && !picked.has(id)){ picked.add(id); list.push(w); }
+        });
+        // If the learner marked some planned words "I know it" while reading Step 0, pull other
+        // unlearned words from the same story first, then top up via storyLearnPlan.
+        if(list.length < SF_CFG.learnSize && targetP){
+          const fam = VC.passageFamiliarity(targetP, WORDS, prog, PACK, undefined, CHAR_LIST);
+          for(const id of fam.unknownIds){
+            if(list.length >= SF_CFG.learnSize) break;
+            const w = WORDS_BY_ID[id];
+            if(w && !prog.w[id] && !picked.has(id)){ picked.add(id); list.push(w); }
+          }
+        }
+        if(list.length < SF_CFG.learnSize){
+          const extra = VC.storyLearnPlan(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST);
+          if(extra && extra.words){
+            for(const w of extra.words){
+              if(list.length >= SF_CFG.learnSize) break;
+              if(!prog.w[w.id] && !picked.has(w.id)){ picked.add(w.id); list.push(w); }
+            }
+          }
+        }
+        if(list.length) learnLv = list[0].lv;
+      } else {
+        const sfPlan = VC.storyLearnPlan(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST);
+        if(sfPlan && sfPlan.words && sfPlan.words.length){
+          list = sfPlan.words; targetP = sfPlan.passage || null; learnLv = sfPlan.lv; learnSet = sfPlan.set;
+          todayStepState.sfTargetPid = targetP ? targetP.id : null;
+        }
+      }
+      if(list.length){
+        const lvs = [...new Set(list.map(w => w.lv))];
+        const fromRead = !!(targetP && todayStepState.sfStoryPid === targetP.id);
+        vocabTeach(list, learnLv, () => {
           const items = [];
           withLearn(list.map(w => w.id), () => list.forEach(w => items.push(...learnPair(w))));
-          drill(items, todayLearnDone(sfPlan.lv, lvs), missSummary);
-        }, sfPlan.set, sfPlan.passage);
+          drill(items, todayLearnDone(learnLv, lvs), missSummary);
+        }, learnSet, targetP, fromRead);
         return true;
       }
     }
@@ -2885,23 +2948,32 @@ function todayStep(){
     return false;
   };
   const doRead = titleIdx => {
-    let r = !STORY_FIRST && "read" in todayStepState ? todayStepState.read : todayReadItem(true);
-    if(STORY_FIRST && !paused() && todayStepState.sfTargetPid){
-      const tp = PASSAGE_LIST.find(p => p.id === todayStepState.sfTargetPid);
-      if(tp && !passageDone(tp)){
-        const fam = VC.passageFamiliarity(tp, WORDS, prog, PACK, undefined, CHAR_LIST);
-        if(fam.ready) r = { p: tp, reason: "new", mode: "read", fam };
+    let r = !STORY_FIRST && "read" in todayStepState ? todayStepState.read : null;
+    let warmup = false;
+    if(STORY_FIRST){
+      if(paused()){
+        r = todayReadItem(true);
+      } else if(todayStepState.sfStoryPid){
+        const sp = PASSAGE_LIST.find(p => p.id === todayStepState.sfStoryPid);
+        if(sp){ r = { p: sp, reason: todayStepState.sfStoryWarmup ? "warmup" : "new", mode: todayStepState.sfStoryMode || "read" }; warmup = !!todayStepState.sfStoryWarmup; }
       }
+      if(!r) r = todayReadItem(true);
+      if(!r && !paused()){
+        const sfPlan = VC.storyLearnPlan(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST);
+        if(sfPlan && sfPlan.passage){ r = { p: sfPlan.passage, reason: "warmup", mode: "read" }; warmup = true; }
+      }
+    } else {
+      if(!("read" in todayStepState)) r = todayReadItem(true);
+      // A first read planned before pausing is not started; a spaced re-read is offered instead.
+      if(r && r.reason !== "reread" && paused()) r = todayReadItem(true);
     }
-    // A first read planned before pausing is not started; a spaced re-read is offered instead.
-    if(r && r.reason !== "reread" && paused()) r = todayReadItem(true);
     // The voice can go between the plan and this step (voiceschanged): re-check it.
-    if(r){ const m = r.mode === "listen" && canListenPassage(r.p) ? "listen" : "read"; setTitle(todayStepTitle(titleIdx, m === "listen")); startPassage(r.p, true, m); return true; }
+    if(r){ const m = r.mode === "listen" && canListenPassage(r.p) ? "listen" : "read"; setTitle(todayStepTitle(titleIdx, m === "listen")); startPassage(r.p, true, m, warmup); return true; }
     return false;
   };
   if(STORY_FIRST){
-    if(s === 0 && doLearn()) return;
-    if(s === 1 && doRead(1)) return;
+    if(s === 0 && doRead(0)) return;
+    if(s === 1 && doLearn()) return;
     if(s === 2 && doReview()) return;
     if(s === 3 && doListen()) return;
     if(s === 4 && doRecall()) return;
@@ -2940,12 +3012,12 @@ function wordRowHTML(w, cls){
   const { form, p } = wordRead(w, false);
   return `<span class="wd${dispWord(w).isPron ? " pf" : ""}"${TA}>${form}</span><span class="info">${p ? `<span class="pr">${readingHTML(p)}</span>` : ""}<span class="en">${glossOut(VC.gloss(w))}</span>${VC.typedSynWords(w, WORDS_BY_ID).length ? `<span class="en syn">${synAlsoHTML(w)}</span>` : ""}</span>`;
 }
-function vocabTeach(list, lv, onDrill, set, storyP){
+function vocabTeach(list, lv, onDrill, set, storyP, fromRead){
   setScore(0,0); screenTop();
   const P = $("panel");
   const hint = hasSpeech || list.some(canHearWord) ? " Tap a word to hear it." : "";
   const head = STORY_FIRST && storyP
-    ? `<p class="pva">For ${sfTitleHTML(storyP, "hanzi")} · ${list.length} new word${list.length === 1 ? "" : "s"}</p>${storyP.titleEn ? `<p class="pvs sf-teach-en">${escapeHtml(storyP.titleEn)}</p>` : ""}`
+    ? `<p class="pva">${fromRead ? "From" : "For"} ${sfTitleHTML(storyP, "hanzi")} · ${list.length} new word${list.length === 1 ? "" : "s"}</p>${storyP.titleEn ? `<p class="pvs sf-teach-en">${escapeHtml(storyP.titleEn)}</p>` : ""}`
     : `<p class="pva">${escapeHtml(levelLabel(lv))}${set != null ? `, set ${set+1}` : ", new set"}</p>`;
   P.innerHTML = `${head}
     <div id="tl"></div><div class="actions"><button class="next" id="dr">Drill this set</button></div>`;
@@ -3332,12 +3404,12 @@ function readListV2(P, levels, pct){
   P.querySelectorAll("[data-pid]").forEach(b => b.onclick = () => startPassage(PASSAGE_LIST.find(p => p.id === b.dataset.pid)));
   if(fin.length && !readOpen) $("rfold").onclick = () => { readOpen = true; readRender(); };
 }
-function startPassage(p, today, mode){
+function startPassage(p, today, mode, warmup){
   if(!p) return;
   const qx = (prog.read && prog.read.done && prog.read.done[p.id] && prog.read.done[p.id].x) || 0;
   p = VC.passageForPass(p, qx, PACK);
   RD = { p, tapped: [], glosses: {}, answers: [], qv: [], qi: null, shown: false, resultsDone: false, today: !!today, unticked: {}, added: null };
-  if(STORY_FIRST){ RD.saved = new Set(); RD.showEn = false; RD.enOpen = {}; }
+  if(STORY_FIRST){ RD.saved = new Set(); RD.showEn = false; RD.enOpen = {}; if(warmup) RD.sfWarmup = true; }
   // fb46: reading time. t0 = open (kept in the session record, so a resume keeps it), hid = ms the tab was hidden, hs = hidden since.
   if(mode !== "listen"){ RD.t0 = Date.now(); RD.hid = 0; RD.hs = null; }
   // Read rotation: the attempt count that seeded the question order, so a resume after the pass is marked done keeps it.
@@ -3455,7 +3527,7 @@ function rubyTextOr(t, ruby, inButton){
 function rubyTw(t, ruby, inButton){
   return pfRubyText(t, ruby) ? `<bdi${TA}>${rubyTextOr(t, ruby, inButton)}</bdi>` : tw(t);
 }
-function sfRubyHTML(t, toks, a, b){
+function sfPassageRubySlice(t, toks, a, b){
   let out = "", pos = a;
   toks.forEach(k => {
     const [ks, ke, reading, wid] = k;
@@ -3474,7 +3546,7 @@ function sfPassageSentenceHTML(s, si, hi){
   const seg = VC.passageSegments(s, WORDS_BY_ID, PACK);
   const rt = Array.isArray(s.ruby) && s.ruby.length ? s.ruby.slice().sort((a, b) => a[0] - b[0]) : null;
   let at = 0;
-  const inner = x => { const a = at; at += x.text.length; return rt ? sfRubyHTML(t, rt, a, at) : escapeHtml(x.text); };
+  const inner = x => { const a = at; at += x.text.length; return rt ? sfPassageRubySlice(t, rt, a, at) : escapeHtml(x.text); };
   const txt = seg.parts.map(x => x.id ? `<span class="pw ${sfWordClass(x.id)}" data-pw="${escapeHtml(x.id)}"${x.gloss ? ` data-pg="${escapeHtml(x.gloss)}"` : ""} role="button" tabindex="0">${inner(x)}</span>` : inner(x)).join("");
   const chips = seg.unplaced.length ? `<div class="pchips">${seg.unplaced.map(id => { const w = WORDS_BY_ID[id]; return w ? `<span class="pw pchip ${sfWordClass(id)}" data-pw="${escapeHtml(id)}" role="button" tabindex="0"${TA}>${escapeHtml(w.w)}</span>` : ""; }).join("")}</div>` : "";
   const trShown = !!(RD && (RD.showEn || (RD.enOpen && RD.enOpen[si])));
@@ -3741,6 +3813,7 @@ function readPassageScreen(){
     const disp = sfDisp();
     const fam = VC.passageFamiliarity(p, WORDS, prog, PACK, undefined, CHAR_LIST);
     const hasAudio = p.sentences.some(canHearSentence);
+    const tip = (!PASSAGE_LIST.some(passageDone) || RD.sfWarmup) ? `<p class="sf-tip">Tap any highlighted word for meaning, pinyin, and audio.</p>` : "";
     P.innerHTML = `${readBackHTML()}
       <h2 class="ptitle sf-ptitle" id="sfTitle">${sfTitleHTML(p, disp)}</h2>
       <p class="sf-meta">${p.titleEn ? `${escapeHtml(p.titleEn)} · ` : ""}<span id="sfFamPct">${Math.round(fam.pct * 100)}% familiar</span></p>
@@ -3749,6 +3822,7 @@ function readPassageScreen(){
         <button type="button" class="sf-tog" id="sfDisp" aria-label="Display mode: ${SF_DISP_LABEL[disp]}">${SF_DISP_LABEL[disp]}</button>
         <button type="button" class="sf-tog${RD.showEn ? " on" : ""}" id="sfTr" aria-pressed="${!!RD.showEn}">EN</button>
       </div>
+      ${tip}
       ${sfPopBox()}
       <div class="passage sf-passage sf-disp-${disp}" id="pbox">${sfPassageHTML(-1)}</div>
       <div class="actions"><button class="next" id="rdone">Done reading</button></div>`;
@@ -3970,6 +4044,16 @@ function readResults(){
       });
     }
     weak = VC.capPassageWeakWords(weak, prog, WORDS, PACK, SF_CFG.tapCap, RD.saved, CHAR_LIST);
+    // Step 0 warmup / pre-Learn story: do not pre-insert words already queued for Step 1 Learn,
+    // and on a warmup (<readReady) story keep only learned words + explicitly pinned (+ Review) words
+    // so Session 1 stays at the learnSize sweet spot.
+    if(RD.today && todayStepState && todayStepState.at === 0){
+      const queued = new Set(Array.isArray(todayStepState.sfLearnIds) ? todayStepState.sfLearnIds : []);
+      weak = weak.filter(x => !(queued.has(x.id) && !prog.w[x.id] && !(RD.saved && RD.saved.has(x.id))));
+      if(RD.sfWarmup){
+        weak.forEach(x => { if(!prog.w[x.id] && !(RD.saved && RD.saved.has(x.id))) x.weight = 0; });
+      }
+    }
   }
   // pauseNew: Today's Read stage never gives an unlearned word a record (`d` would make it learned).
   if(RD.today && paused()){ const lw = new Set(learnedWords().map(w => w.id)); weak.forEach(w => { if(!lw.has(w.id)) w.weight = 0; }); }
@@ -3977,12 +4061,14 @@ function readResults(){
   const anyWeak = weak.some(w => w.weight > 0);
   // appView: missed questions open, the right ones fold into one line that opens on a tap; no weak words is whitespace.
   const qBlock = (q, i) => { const a = RD.answers[i] || {}, s = p.sentences[q.sentence], seen = [a.qh && "question", a.tr && "translation"].filter(Boolean);
-    return `<div class="stmt"${TOKBOX}>${seen.length ? `<p class="pvs" style="margin:0 0 4px!important"${UIA}>${seen.join(" and ").replace(/^./, c => c.toUpperCase())} shown</p>` : ""}<div${rubyBoxCls(q.q, q.ruby) ? ' class="hasruby"' : ""}${TA}>${rubyTextOr(q.q, q.ruby)}</div><div style="margin-top:6px"${TA}><mark>${passagePlainHTML(s)}</mark></div><div class="q cue" style="margin:2px 0 0">${ui(s.en)}</div>${canHearSentence(s) ? `<button type="button" class="replay" id="rr${i}" aria-label="Replay">${REPLAY_SVG}</button>` : ""}</div>`; };
+    const qH = STORY_FIRST ? sfRubyHTML(q.q, q.ruby, sfDisp()) : rubyTextOr(q.q, q.ruby);
+    const sH = STORY_FIRST ? sfRubyHTML(s.t, s.ruby, sfDisp()) : passagePlainHTML(s);
+    return `<div class="stmt"${TOKBOX}>${seen.length ? `<p class="pvs" style="margin:0 0 4px!important"${UIA}>${seen.join(" and ").replace(/^./, c => c.toUpperCase())} shown</p>` : ""}<div${!STORY_FIRST && rubyBoxCls(q.q, q.ruby) ? ' class="hasruby"' : ""}${TA}>${qH}</div><div style="margin-top:6px"${TA}><mark>${sH}</mark></div><div class="q cue" style="margin:2px 0 0">${ui(s.en)}</div>${canHearSentence(s) ? `<button type="button" class="replay" id="rr${i}" aria-label="Replay">${REPLAY_SVG}</button>` : ""}</div>`; };
   const qIdx = p.questions.map((q, i) => i), qMiss = qIdx.filter(i => !(RD.answers[i] || {}).ok), qRight = qIdx.filter(i => (RD.answers[i] || {}).ok);
   const qList = () => `${qMiss.length ? `<p class="pvk">Missed</p>${qMiss.map(i => qBlock(p.questions[i], i)).join("")}` : ""}${qRight.length ? `<button class="pvc" id="rright" aria-expanded="false" aria-controls="rrbox"><span>${qRight.length} right</span></button><div id="rrbox" hidden>${qRight.map(i => qBlock(p.questions[i], i)).join("")}</div>` : ""}`;
   // Without RD.added a re-mount would offer "Add to review" again and apply the same words twice.
   P.innerHTML = `<div class="done"><h2>${sc} of ${p.questions.length}</h2>
-    ${RD.mode === "listen" ? `<p class="q" id="lmode" style="margin-bottom:4px">Listening pass</p>` : ""}<p class="q${rubyBoxCls(p.title, p.titleRuby)}"${TA} style="margin-bottom:8px">${rubyTextOr(p.title, p.titleRuby)}</p>
+    ${RD.mode === "listen" ? `<p class="q" id="lmode" style="margin-bottom:4px">Listening pass</p>` : ""}<p class="q${!STORY_FIRST ? rubyBoxCls(p.title, p.titleRuby) : ""}"${TA} style="margin-bottom:8px">${STORY_FIRST ? sfTitleHTML(p, sfDisp()) : rubyTextOr(p.title, p.titleRuby)}</p>
     ${qList()}
     ${anyWeak ? `<p class="q">Weak words from this passage${RD.today ? ". Ticked ones go to your next review." : ""}</p><div id="weak">${weak.map((w, i) => `<label class="wk"${DISP.rtl ? ' dir="rtl"' : ""}>${w.weight > 0 ? `<input type="checkbox" data-wi="${i}"${RD.unticked[i] ? "" : " checked"}${RD.added ? " disabled" : ""}> ` : ""}${glossHTML(w.id, RD.glosses && RD.glosses[w.id])} <span class="q"${UIA} style="margin:0;font-size:13px">${escapeHtml(w.why.map(x => WHY_LABEL[x]).join(", "))}</span></label>`).join("")}</div>
       ${RD.today ? "" : `<button class="next" id="addrev"${RD.added ? " disabled" : ""}>Add to review</button>`}` : ""}
