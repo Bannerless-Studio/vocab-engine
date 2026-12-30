@@ -2786,7 +2786,7 @@ function todayRender(){
   const xNotice = showScriptNotice();
   const sfLearn = STORY_FIRST && !pz && (!snap || (snap.stage && snap.stage.kind === "words")) ? VC.storyLearnPlan(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST) : null;
   const sfStory = STORY_FIRST && !idle && !choice && !xChoice ? (
-    readNext ? { p: readNext.p, mode: readNext.mode, warmup: false }
+    readNext ? { p: readNext.p, mode: readNext.mode, warmup: !!readNext.warmup }
       : (!pz && sfLearn && sfLearn.passage ? { p: sfLearn.passage, mode: "read", warmup: true } : null)
   ) : null;
   const sfHeroP = STORY_FIRST && !idle && !choice && !xChoice ? ((sfStory && sfStory.p) || (VC.storyCatalog(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST).recommended || {}).p || null) : null;
@@ -3040,6 +3040,7 @@ function todayStep(){
         if(sp){ r = { p: sp, reason: todayStepState.sfStoryWarmup ? "warmup" : "new", mode: todayStepState.sfStoryMode || "read" }; warmup = !!todayStepState.sfStoryWarmup; }
       }
       if(!r) r = todayReadItem(true);
+      if(r && r.warmup) warmup = true;
       if(!r && !paused()){
         const sfPlan = VC.storyLearnPlan(PASSAGE_LIST, WORDS, PACK, prog, CHAR_LIST);
         if(sfPlan && sfPlan.passage){ r = { p: sfPlan.passage, reason: "warmup", mode: "read" }; warmup = true; }

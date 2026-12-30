@@ -2831,6 +2831,7 @@ function storyNextPassage(passages, words, pack, prog, reviewOnly, sn, rng, canL
   const done = (isObj(p.read) && isObj(p.read.done)) ? p.read.done : {};
   const cands = list.filter(ps => { const r = done[ps.id];
     return isObj(r) && typeof r.sc === "number" && typeof r.n === "number" && r.s !== now; });
+  const hasUnread = !reviewOnly && list.some(ps => ps && !done[ps.id]);
   if(typeof rng !== "function") rng = seededRng(hashSeed("read:" + now + ":" + Object.keys(done).reduce((a, k) => a + ((isObj(done[k]) && done[k].x) || 0), 0)));
   let lastS = -Infinity, lastLs = -Infinity;
   Object.keys(done).forEach(k => { const r = done[k]; if(!isObj(r)) return;
@@ -2839,26 +2840,34 @@ function storyNextPassage(passages, words, pack, prog, reviewOnly, sn, rng, canL
   if(lastS > -Infinity && lastLs < lastS){
     const hear = cands.filter(ps => typeof canListen === "function" && canListen(ps));
     const never = hear.filter(ps => typeof done[ps.id].ls !== "number");
-    const picked = never.length ? randomMin(never, () => 0, rng) : randomMin(hear, q => done[q.id].ls, rng);
+    const picked = never.length ? randomMin(never, () => 0, rng) : (!hasUnread ? randomMin(hear, q => done[q.id].ls, rng) : null);
     if(picked) return { p: picked, reason: "reread", mode: "listen" };
   }
   if(!reviewOnly){
     const wm = wordMapOf(words);
     const lset = new Set(learnedWords(wm.list, pack, p).map(w => w.id));
     const ids = levelIds(pack), anchor = storyAnchorIndex(list, pack, p, done);
-    const ready = [];
+    const ready = [], unread = [];
     list.forEach((ps, idx) => {
       if(!ps || done[ps.id]) return;
       const fam = passageFamiliarity(ps, wm.list, p, pack, lset);
-      if(fam.ready) ready.push({ p: ps, fam, idx, band: storyReadyBand(fam, cfg.readReady) });
+      const item = { p: ps, fam, idx, band: storyReadyBand(fam, cfg.readReady) };
+      unread.push(item);
+      if(fam.ready) ready.push(item);
     });
     if(ready.length){
       ready.sort((a, b) => rankStoryCandidate(a, b, ids, anchor));
       return { p: ready[0].p, reason: "new", mode: "read", fam: ready[0].fam };
     }
+    if(unread.length){
+      unread.sort((a, b) => rankStoryCandidate(a, b, ids, anchor));
+      return { p: unread[0].p, reason: "new", mode: "read", fam: unread[0].fam, warmup: true };
+    }
   }
-  const weak = cands.filter(ps => done[ps.id].sc < done[ps.id].n);
-  const picked = randomMin(weak.length ? weak : cands, q => done[q.id].x || 0, rng);
+  const pool = cands.length > 1 ? cands.filter(ps => done[ps.id].s !== now - 1) : cands;
+  const use = pool.length ? pool : cands;
+  const weak = use.filter(ps => done[ps.id].sc < done[ps.id].n);
+  const picked = randomMin(weak.length ? weak : use, q => (done[q.id].x || 0) * 1000 + (done[q.id].s || 0), rng);
   return picked ? { p: picked, reason: "reread", mode: "read" } : null;
 }
 function storyCatalog(passages, words, pack, prog, units){

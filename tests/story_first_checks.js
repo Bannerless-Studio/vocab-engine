@@ -250,6 +250,30 @@ check("config: invalid subfields fall back to defaults", eq(core.storyFirstConfi
   check("storyNextPassage: returns null when reviewOnly and no done passages",
     core.storyNextPassage(ps, sw, sp, fresh(sp), true, 1, () => 0.1, () => true) === null);
 
+  // Early sessions (0 words -> no story >= 85%): advances Read S1 -> Listen S1 -> Read S2 -> Listen S2 -> Read S3 (no S1 loop!)
+  {
+    const prEarly = fresh(sp);
+    const ePs = [mkP("s1", "1", 4, 10), mkP("s2", "1", 6, 12), mkP("s3", "1", 8, 14)];
+    const e1 = core.storyNextPassage(ePs, sw, sp, prEarly, false, 1, () => 0.1, () => true);
+    check("storyNextPassage early S1: picks smallest unread warmup story s1", e1 && e1.p.id === "s1" && e1.mode === "read" && e1.warmup === true, e1);
+    prEarly.read = { unlocked: {}, done: { s1: { sc: 1, n: 1, d: "2026-01-01", x: 1, s: 1 } } };
+    const e2 = core.storyNextPassage(ePs, sw, sp, prEarly, false, 2, () => 0.1, () => true);
+    check("storyNextPassage early S2: gives s1 its single listen pass", e2 && e2.p.id === "s1" && e2.mode === "listen", e2);
+    prEarly.read.done.s1 = { sc: 1, n: 1, d: "2026-01-01", x: 2, s: 2, ls: 2 };
+    const e3 = core.storyNextPassage(ePs, sw, sp, prEarly, false, 3, () => 0.1, () => true);
+    check("storyNextPassage early S3: advances to unread s2 instead of looping s1", e3 && e3.p.id === "s2" && e3.mode === "read" && e3.warmup === true, e3);
+    prEarly.read.done.s2 = { sc: 1, n: 1, d: "2026-01-01", x: 1, s: 3 };
+    const e4 = core.storyNextPassage(ePs, sw, sp, prEarly, false, 4, () => 0.1, () => true);
+    check("storyNextPassage early S4: gives s2 its single listen pass", e4 && e4.p.id === "s2" && e4.mode === "listen", e4);
+    prEarly.read.done.s2 = { sc: 1, n: 1, d: "2026-01-01", x: 2, s: 4, ls: 4 };
+    const e5 = core.storyNextPassage(ePs, sw, sp, prEarly, false, 5, () => 0.1, () => true);
+    check("storyNextPassage early S5: advances to unread s3 instead of looping s1/s2", e5 && e5.p.id === "s3" && e5.mode === "read" && e5.warmup === true, e5);
+    // All stories done: review reread avoids repeating previous session's story back-to-back
+    prEarly.read.done.s3 = { sc: 1, n: 1, d: "2026-01-01", x: 2, s: 5, ls: 5 };
+    const e6 = core.storyNextPassage(ePs, sw, sp, prEarly, false, 6, () => 0.1, () => true);
+    check("storyNextPassage all-done reread: avoids immediately repeating session 5 story s3", e6 && e6.reason === "reread" && e6.p.id !== "s3", e6);
+  }
+
   // nextReadItem delegates to storyNextPassage when storyFirst is on
   const rDeleg = core.nextReadItem(ps, sw, sp, pr, null, false, 4, () => 0.1, () => true);
   check("nextReadItem: routes to storyNextPassage when storyFirst on", rDeleg && rDeleg.p.id === "p86", rDeleg && rDeleg.p.id);
