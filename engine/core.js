@@ -17,7 +17,7 @@ function gloss(entry){ return String((entry && entry.en) || "").replace(/\s+/g, 
 
 // Rejects near-synonym distractors (two "to eat"-ish glosses). "" means no signal.
 function firstTwoWords(en){
-  return String(en).toLowerCase().replace(/[^a-z\s]/g,"").trim().split(/\s+/).slice(0,2).join(" ");
+  return String(en).toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu,"").trim().split(/\s+/).slice(0,2).join(" ");
 }
 
 function levelIds(pack){ return (pack.levels||[]).map(l=>String(l.id)); }
@@ -4871,8 +4871,8 @@ const GLOSS_DROP = new Set(["a", "an", "the", "sb", "sth", "someone", "somebody"
 // Words that alone are not a meaning: "to…", "to be…" and the left of "in or out" never count.
 const GLOSS_FUNC = new Set([...GLOSS_DROP, "to", "be", "is", "are", "am", "was", "were", "been", "being", "of", "and", "or", "that"]);
 function glossWords(s){
-  return String(s == null ? "" : s).normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
-    .replace(/[.'‘’ʼ`]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+  return foldAccents(String(s == null ? "" : s)).toLowerCase()
+    .replace(/[.'‘’ʼ`]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
 }
 function glossKey(s){
   const toks = glossWords(s);

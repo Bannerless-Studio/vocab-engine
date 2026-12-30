@@ -982,6 +982,15 @@ async function bootApp(o) {
     const gs = core.glossSenses("سعيد؛ مسرور");
     check("core glossSenses splits Arabic semicolon (؛)",
       gs.first === "سعيد" && gs.rest.length === 1 && gs.rest[0] === "مسرور");
+
+    check("core firstTwoWords preserves non-Latin scripts (Bengali, Arabic)",
+      core.firstTwoWords("সে; তিনি") === "সে তিনি" && core.firstTwoWords("يتحدث; يتكلم") === "يتحدث يتكلم");
+    check("core glossKey preserves Bengali vowel signs while folding Latin accents",
+      core.glossKey("সে") !== core.glossKey("স")
+      && core.glossKey("তার") !== core.glossKey("তর")
+      && core.checkGlossTyped("সে", "সে (পুরুষ); তিনি (পুরুষ)", {})
+      && !core.checkGlossTyped("স", "সে (পুরুষ); তিনি (পুরুষ)", {})
+      && core.checkGlossTyped("cafe", "café", {}));
   }
 
   console.log(`\n${passes} passed, ${fails} failed`);
