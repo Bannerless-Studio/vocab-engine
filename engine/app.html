@@ -887,7 +887,7 @@ const samsungNoticeHTML = VC.isSamsungBrowser(navigator.userAgent)
 
 const SS = window.speechSynthesis || null;
 const speechAPI = !!(SS && window.SpeechSynthesisUtterance);
-const TTS_LANG = String(PACK.tts || "en-US");
+const TTS_LANG = /^en(?:[-_]|$)/i.test(String(PACK.tts || "")) ? "en-GB" : String(PACK.tts || "en-GB");
 const TTS_RATE = PACK.ttsRate || 0.9;
 let ttsVoice = null, noticeShown = false;
 let hasSpeech = VC.speechUsable(speechAPI, [], TTS_LANG);

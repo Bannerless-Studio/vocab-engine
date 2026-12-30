@@ -2418,7 +2418,7 @@ const normLang = s => String(s||"").replace(/_/g,"-").toLowerCase();
 function pickVoice(voices, lang){
   const want = normLang(lang), base = want.split("-")[0];
   const vs = voices || [];
-  return vs.find(v=>normLang(v.lang)===want) || vs.find(v=>normLang(v.lang).split("-")[0]===base) || null;
+  return vs.find(v=>normLang(v.lang)===want) || vs.find(v=>normLang(v.lang).startsWith(want+"-")) || vs.find(v=>normLang(v.lang).split("-")[0]===base) || null;
 }
 // Matched by voiceURI, else name: some browsers hand out fresh voice objects per getVoices call.
 function liveVoice(chosen, voices, lang){

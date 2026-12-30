@@ -630,6 +630,7 @@ async function bootApp(o) {
   const bodySrc = scripts[scripts.length - 1][1];
   const { document, tabButtons } = makeSfDom(appHtml);
   const spoken = [];
+  const spokenUtterances = [];
   const audioPlayed = [];
   const win = {
     innerWidth: o.width || 390,
@@ -641,8 +642,8 @@ async function bootApp(o) {
       speaking: false,
       pending: false,
       paused: false,
-      getVoices: () => [{ lang: "zh-CN", name: "Ting-Ting", voiceURI: "zh" }],
-      speak(u) { spoken.push(u.text); },
+      getVoices: () => o.voices || [{ lang: "zh-CN", name: "Ting-Ting", voiceURI: "zh" }],
+      speak(u) { spoken.push(u.text); spokenUtterances.push(u); },
       cancel() {},
       resume() {},
     },
@@ -660,7 +661,7 @@ async function bootApp(o) {
   const api = new Function(...names, fnBody)(...args);
   await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
-  return { api, win, document, ls, spoken, audioPlayed, tabButtons };
+  return { api, win, document, ls, spoken, spokenUtterances, audioPlayed, tabButtons };
 }
 
 (async function runUiChecks() {
@@ -913,7 +914,7 @@ async function bootApp(o) {
 
     // 5. UI localization + RTL UI (pack.ui: ar RTL UI + en LTR target, bn LTR UI + en LTR target)
     const arUiPack = sfPack(true, Object.assign({}, PACK_ON, {
-      key: "en_ar_test", langTag: "en", tts: "en-US", rtl: false,
+      key: "en_ar_test", langTag: "en", tts: "en-GB", rtl: false,
       ui: {
         lang: "ar", rtl: true,
         strings: {
@@ -940,11 +941,19 @@ async function bootApp(o) {
       key: "en_bn_test", langTag: "en", tts: "en-US", rtl: false,
       ui: { lang: "bn", rtl: false, strings: { navToday: "আজ", startBtn: "শুরু", trBtn: "বাংলা" } },
     }));
-    const bnBoot = await bootApp(Object.assign({ pack: bnUiPack }, baseData, { passages: noRubyPassages }));
+    const bnBoot = await bootApp(Object.assign({ pack: bnUiPack, voices: [{ lang: "en-US", name: "US" }, { lang: "en-GB", name: "Daniel" }] }, baseData, { passages: noRubyPassages }));
     check("UI i18n (bn LTR): sets lang=bn without data-uirtl and renders Bengali button",
       bnBoot.document.documentElement.getAttribute("data-uirtl") === undefined
       && bnBoot.document.documentElement.getAttribute("lang") === "bn"
       && bnBoot.api.el("go").textContent === "শুরু");
+    bnBoot.api.startPassage(noRubyPassages[0]);
+    bnBoot.api.el("sfPlay").click();
+    check("English TTS always uses en-GB even if pack.tts is en-US",
+      bnBoot.spokenUtterances.length > 0 && bnBoot.spokenUtterances[0].lang === "en-GB"
+      && bnBoot.spokenUtterances[0].voice && bnBoot.spokenUtterances[0].voice.lang === "en-GB",
+      JSON.stringify(bnBoot.spokenUtterances[0]));
+    check("core pickVoice prefers en-GB subtag over en-US",
+      core.pickVoice([{ lang: "en-US" }, { lang: "en-GB-x-gba-local" }], "en-GB").lang === "en-GB-x-gba-local");
 
     const gs = core.glossSenses("سعيد؛ مسرور");
     check("core glossSenses splits Arabic semicolon (؛)",
