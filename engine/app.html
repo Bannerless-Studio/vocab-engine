@@ -453,11 +453,15 @@
   :root[data-storyfirst] .sf-sent.speaking-sent{background:color-mix(in srgb,var(--t1) 12%,transparent)}
   :root[data-storyfirst] .sf-sent.hi{background:var(--ok-bg)}
   :root[data-storyfirst] .sf-sent .ptxt{flex:1 1 0;min-width:0;font-size:21px;line-height:2.35;overflow-wrap:anywhere;letter-spacing:.02em}
-  :root[data-storyfirst] .sf-disp-auto .sf-sent .ptxt{line-height:2.35}
+  :root[data-storyfirst] .sf-sent .ptxt:not(.hasruby){line-height:var(--tlh,1.75)}
+  :root[data-storyfirst][data-tlrtl] .sf-sent{flex-direction:row-reverse}
+  :root[data-storyfirst][data-tlrtl] .sf-sent .ptxt{letter-spacing:0}
+  :root[data-storyfirst][data-tlrtl] .sf-sent .psen{direction:ltr;text-align:left}
+  :root[data-storyfirst] .sf-disp-auto .sf-sent .ptxt.hasruby{line-height:2.35}
   :root[data-storyfirst] .sf-disp-auto ruby.bare rt{visibility:hidden}
-  :root[data-storyfirst] .sf-disp-pinyin .sf-sent .ptxt{line-height:2.35}
+  :root[data-storyfirst] .sf-disp-pinyin .sf-sent .ptxt.hasruby{line-height:2.35}
   :root[data-storyfirst] .sf-disp-pinyin ruby.bare rt{visibility:visible}
-  :root[data-storyfirst] .sf-disp-hanzi .sf-sent .ptxt{line-height:1.9}
+  :root[data-storyfirst] .sf-disp-hanzi .sf-sent .ptxt.hasruby{line-height:1.9}
   :root[data-storyfirst] .sf-disp-hanzi rt{display:none}
   :root[data-storyfirst] .sf-sent-ctrl{flex:0 0 auto;display:flex;align-items:center;gap:2px;margin-top:4px}
   :root[data-storyfirst] .sf-icon-btn{width:40px;height:40px;padding:0;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--mute);display:inline-flex;align-items:center;justify-content:center;font-family:var(--font);font-size:11px;font-weight:500}
@@ -2719,7 +2723,7 @@ function todayRender(){
   const sfHeroListen = !!(sfStory && sfStory.p === sfHeroP && sfStory.mode === "listen");
   const sfHeroWarmup = !!(sfStory && sfStory.p === sfHeroP && sfStory.warmup);
   const sfHintsHTML = STORY_FIRST && (showPlaceHint || showSoundsHint)
-    ? `<div class="sf-hints">${showPlaceHint ? `<div class="sf-hint-row"><span>Already know some ${ui(PACK.name.replace(/\s*\([^)]*\)\s*$/, ""))}?</span><button type="button" id="hintPlace">Placement test</button></div>` : ""}${showSoundsHint ? `<div class="sf-hint-row"><span>New to pinyin &amp; tones?</span><button type="button" id="hintSounds">Sounds lesson</button></div>` : ""}</div>`
+    ? `<div class="sf-hints">${showPlaceHint ? `<div class="sf-hint-row"><span>Already know some ${ui(PACK.name.replace(/\s*\([^)]*\)\s*$/, ""))}?</span><button type="button" id="hintPlace">Placement test</button></div>` : ""}${showSoundsHint ? `<div class="sf-hint-row"><span>${PACK.soundsHint ? ui(PACK.soundsHint) : "New to the sounds?"}</span><button type="button" id="hintSounds">Sounds lesson</button></div>` : ""}</div>`
     : "";
   const goLabel = STORY_FIRST && sfStory ? (sfStory.mode === "listen" ? "Start listening" : "Start story") : "Start";
   setTitle("Today");
@@ -2798,7 +2802,7 @@ function todayPlanV2(o){
       : (snap ? (snapLearns(snap) ? ui(snapLearnLine(snap)) : gs ? "" : "everything covered") : nn ? ui(`${levelLabel(nn.lv)}, set ${nn.set+1}`) : gs ? "" : "everything covered");
   let steps;
   if(STORY_FIRST){
-    const learnLabel = snap && snap.stage && snap.stage.kind === "chars" ? "Characters" : "New words";
+    const learnLabel = snap && snap.stage && snap.stage.kind === "chars" ? "Characters" : snap && snap.stage && snap.stage.kind === "script" ? "Script" : "New words";
     const storyP = sfStory ? sfStory.p : null;
     const storyLabel = sfStory && sfStory.mode === "listen" ? "Listen" : "Story";
     const storyDesc = !storyP ? "" : tf(storyP.title);
@@ -3292,7 +3296,13 @@ const sfDisp = () => {
   return v === "pinyin" || v === "hanzi" || v === "auto" ? v : "auto";
 };
 const SF_DISP_CYCLE = { auto: "pinyin", pinyin: "hanzi", hanzi: "auto" };
-const SF_DISP_LABEL = { auto: "Auto", pinyin: "Pinyin", hanzi: "Hanzi" };
+const SF_DISP_LABEL = (() => {
+  const lt = String(PACK.langTag || PACK.tts || "").toLowerCase();
+  if(lt.startsWith("zh")) return { auto: "Auto", pinyin: "Pinyin", hanzi: "Hanzi" };
+  if(lt.startsWith("ja")) return { auto: "Auto", pinyin: "Furigana", hanzi: "Kanji" };
+  return { auto: "Auto", pinyin: "Reading", hanzi: "Text" };
+})();
+const sfHasRuby = p => !!(p && Array.isArray(p.sentences) && p.sentences.some(s => Array.isArray(s.ruby) && s.ruby.length));
 function sfSetDisp(v){
   if(!prog.read || typeof prog.read !== "object") prog.read = {};
   prog.read.disp = v;
@@ -3301,7 +3311,7 @@ function sfSetDisp(v){
 function sfRubyHTML(text, ruby, mode){
   const t = String(text || "");
   const disp = mode || (showPron() ? "auto" : "hanzi");
-  if(disp === "hanzi" || BARE_ITEM || !Array.isArray(ruby) || !ruby.length) return `<span${TA}>${escapeHtml(t)}</span>`;
+  if(disp === "hanzi" || BARE_ITEM || !Array.isArray(ruby) || !ruby.length) return `<bdi${TA}>${escapeHtml(t)}</bdi>`;
   const sorted = ruby.slice().sort((a, b) => a[0] - b[0]);
   let out = "", pos = 0, hasRuby = false;
   sorted.forEach(r => {
@@ -3316,7 +3326,7 @@ function sfRubyHTML(text, ruby, mode){
     pos = b;
   });
   out += escapeHtml(t.slice(pos));
-  return `<span${hasRuby ? ' class="hasruby"' : ""}${TA}>${out}</span>`;
+  return `<bdi${hasRuby ? ' class="hasruby"' : ""}${TA}>${out}</bdi>`;
 }
 function sfTitleHTML(p, mode){ return sfRubyHTML(p && p.title, p && p.titleRuby, mode); }
 function sfWordClass(id){
@@ -3553,7 +3563,7 @@ function sfPassageSentenceHTML(s, si, hi){
   const aloud = canHearSentence(s) ? `<button type="button" class="sf-icon-btn psay" data-say="${si}" aria-label="Read sentence aloud">${TEACH_PLAY_SVG}</button>` : "";
   const peek = s.en ? `<button type="button" class="sf-icon-btn ppeek" data-tr="${si}" aria-label="Toggle translation" aria-pressed="${trShown}">EN</button>` : "";
   const enLine = s.en ? `<div class="psen" data-psen="${si}"${trShown ? "" : " hidden"}>${ui(s.en)}</div>` : "";
-  return `<div class="psent sf-sent${hi ? " hi" : ""}" data-si="${si}"><div class="ptxt hasruby"${TA}>${txt}</div><div class="sf-sent-ctrl">${aloud}${peek}</div>${enLine}${chips}</div>`;
+  return `<div class="psent sf-sent${hi ? " hi" : ""}" data-si="${si}"><div class="ptxt${rt ? " hasruby" : ""}"${TA}>${txt}</div><div class="sf-sent-ctrl">${aloud}${peek}</div>${enLine}${chips}</div>`;
 }
 const sfPopBox = () => `<div class="wpop" id="wpop" role="dialog" aria-label="Word details" hidden></div>`;
 function sfPassageHTML(hiIndex){ return RD.p.sentences.map((s, i) => sfPassageSentenceHTML(s, i, i === hiIndex)).join(""); }
@@ -3622,11 +3632,11 @@ function sfOpenPopover(anchorEl, id, spanGloss, box, popEl){
   const sentObj = si >= 0 && RD && RD.p && RD.p.sentences[si] || null;
   const exs = wordExampleSentences(w, 2);
   const hearW = canHearWord(w);
-  const exHTML = exs.length ? `<button type="button" class="wpop-ex-btn" id="wpopExBtn" aria-expanded="false" aria-controls="wpopEx">Examples (${exs.length})</button><div class="wpop-ex" id="wpopEx" hidden>${exs.map((s, i) => `<div class="sent" data-wex="${i}"><div class="st"${TA}>${escapeHtml(s.t)}</div>${s.p ? `<div class="sp">${readingHTML(s.p)}</div>` : ""}<div class="se">${ui(s.en)}</div></div>`).join("")}</div>` : "";
+  const exHTML = exs.length ? `<button type="button" class="wpop-ex-btn" id="wpopExBtn" aria-expanded="false" aria-controls="wpopEx">Examples (${exs.length})</button><div class="wpop-ex" id="wpopEx" hidden>${exs.map((s, i) => `<div class="sent" data-wex="${i}"><div class="st"${TA}>${escapeHtml(s.t)}</div>${s.p ? `<div class="sp"${LTR}>${readingHTML(s.p)}</div>` : ""}<div class="se">${ui(s.en)}</div></div>`).join("")}</div>` : "";
   popEl.innerHTML = `<div class="wpop-hd">
       <button type="button" class="wpop-head-tap" id="wpopHead">
         <span class="wpop-w"${TA}>${escapeHtml(w.w)}</span>
-        ${w.pron ? `<span class="wpop-p">${readingHTML(w.pron)}</span>` : ""}
+        ${w.pron ? `<span class="wpop-p"${LTR}>${readingHTML(w.pron)}</span>` : ""}
         <span class="wpop-tags"><span class="wpop-tag">${escapeHtml(levelLabel(w.lv))}</span><span class="wpop-tag${stCls ? " " + stCls : ""}" id="wpopStatus">${stLabel}</span></span>
       </button>
       <div class="wpop-hb">${hearW ? `<button type="button" id="wpopSay" aria-label="Play word audio">${REPLAY_SVG}</button>` : ""}<button type="button" id="wpopClose" aria-label="Close">×</button></div>
@@ -3813,13 +3823,14 @@ function readPassageScreen(){
     const disp = sfDisp();
     const fam = VC.passageFamiliarity(p, WORDS, prog, PACK, undefined, CHAR_LIST);
     const hasAudio = p.sentences.some(canHearSentence);
-    const tip = (!PASSAGE_LIST.some(passageDone) || RD.sfWarmup) ? `<p class="sf-tip">Tap any highlighted word for meaning, pinyin, and audio.</p>` : "";
+    const hasRuby = sfHasRuby(p);
+    const tip = (!PASSAGE_LIST.some(passageDone) || RD.sfWarmup) ? `<p class="sf-tip">${hasRuby ? "Tap any highlighted word for meaning, reading, and audio." : "Tap any highlighted word for meaning and audio."}</p>` : "";
     P.innerHTML = `${readBackHTML()}
       <h2 class="ptitle sf-ptitle" id="sfTitle">${sfTitleHTML(p, disp)}</h2>
       <p class="sf-meta">${p.titleEn ? `${escapeHtml(p.titleEn)} · ` : ""}<span id="sfFamPct">${Math.round(fam.pct * 100)}% familiar</span></p>
       <div class="sf-bar">
         ${hasAudio ? `<button type="button" class="sf-play" id="sfPlay">Play</button>` : ""}
-        <button type="button" class="sf-tog" id="sfDisp" aria-label="Display mode: ${SF_DISP_LABEL[disp]}">${SF_DISP_LABEL[disp]}</button>
+        ${hasRuby ? `<button type="button" class="sf-tog" id="sfDisp" aria-label="Display mode: ${SF_DISP_LABEL[disp]}">${SF_DISP_LABEL[disp]}</button>` : ""}
         <button type="button" class="sf-tog${RD.showEn ? " on" : ""}" id="sfTr" aria-pressed="${!!RD.showEn}">EN</button>
       </div>
       ${tip}
@@ -3846,13 +3857,14 @@ function readPassageScreen(){
       playBtn.textContent = "Stop";
       step(0);
     };
-    $("sfDisp").onclick = () => {
+    const dispBtn = $("sfDisp");
+    if(dispBtn) dispBtn.onclick = () => {
       const next = SF_DISP_CYCLE[sfDisp()];
       sfSetDisp(next);
       ["sf-disp-auto", "sf-disp-pinyin", "sf-disp-hanzi"].forEach(c => box.classList.remove(c));
       box.classList.add(`sf-disp-${next}`);
-      $("sfDisp").textContent = SF_DISP_LABEL[next];
-      $("sfDisp").setAttribute("aria-label", `Display mode: ${SF_DISP_LABEL[next]}`);
+      dispBtn.textContent = SF_DISP_LABEL[next];
+      dispBtn.setAttribute("aria-label", `Display mode: ${SF_DISP_LABEL[next]}`);
       $("sfTitle").innerHTML = sfTitleHTML(p, next);
     };
     $("sfTr").onclick = () => {

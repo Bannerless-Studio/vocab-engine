@@ -940,7 +940,7 @@ def run(spec, check_only=False, out=sys.stdout, emit=None, src_path=None):
         story = p.get("story")      # a passage cut from a published story: provenance, attribution.json story_passages
         if story is not None and not (isinstance(story, dict) and story.get("id")):
             perr.append("story needs an id")
-        passages.append({"id": pid, "lv": lv, "title": p["title"], "text": text, "sentences": sents,
+        passages.append({"id": pid, "lv": lv, "title": p["title"], **({"titleEn": p["titleEn"]} if p.get("titleEn") else {}), "text": text, "sentences": sents,
                          "questions": qs, **({"src": "story", "st": str(story["id"])} if story and story.get("id") else {"src": "gen"})})
         # unspaced script (zh): the app's length is the linked word count
         ws_n = sum(len(s["words"]) for s in sents) if getattr(spec, "passage_unspaced", False) else len(text.split())

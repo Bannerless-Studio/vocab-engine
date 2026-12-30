@@ -890,6 +890,28 @@ async function bootApp(o) {
       fs.readFileSync(OWNER_PATH, "utf8") === rawOwner);
   }
 
+  // 4. Multi-language labels & non-ruby/RTL packs (ja, ko, fa)
+  {
+    const jaPack = sfPack(true, Object.assign({}, PACK_ON, { langTag: "ja", tts: "ja-JP" }));
+    const jaBoot = await bootApp(Object.assign({ pack: jaPack }, baseData));
+    jaBoot.api.startPassage(PASSAGES_JS[0]);
+    jaBoot.api.el("sfDisp").click();
+    check("UI ja: #sfDisp cycles Auto -> Furigana -> Kanji",
+      jaBoot.api.el("sfDisp").textContent === "Furigana" && (jaBoot.api.el("sfDisp").click(), jaBoot.api.el("sfDisp").textContent === "Kanji"));
+
+    const noRubyPassages = PASSAGES_JS.slice(0, 2).map(p => ({
+      id: p.id, lv: p.lv, title: p.title, titleEn: "Test", text: p.text,
+      sentences: p.sentences.map(s => ({ t: s.t, en: s.en, words: s.words, spans: s.spans })),
+      questions: p.questions.map(q => ({ type: q.type, q: q.q, en: q.en, options: q.options, answer: q.answer, sentence: q.sentence })),
+    }));
+    const faPack = sfPack(true, Object.assign({}, PACK_ON, { langTag: "fa", tts: "fa-IR", rtl: true }));
+    const faBoot = await bootApp(Object.assign({ pack: faPack }, baseData, { passages: noRubyPassages }));
+    faBoot.api.startPassage(noRubyPassages[0]);
+    check("UI non-ruby/RTL (fa/ko): #sfDisp omitted when passage has no ruby, RTL attr set",
+      faBoot.api.el("sfDisp") === null && faBoot.document.documentElement.getAttribute("data-tlrtl") === ""
+      && !faBoot.api.el("pbox").innerHTML.includes("hasruby"));
+  }
+
   console.log(`\n${passes} passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);
 })();
