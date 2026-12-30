@@ -2725,7 +2725,6 @@ function todayRender(){
   const sfHintsHTML = STORY_FIRST && (showPlaceHint || showSoundsHint)
     ? `<div class="sf-hints">${showPlaceHint ? `<div class="sf-hint-row"><span>Already know some ${ui(PACK.name.replace(/\s*\([^)]*\)\s*$/, ""))}?</span><button type="button" id="hintPlace">Placement test</button></div>` : ""}${showSoundsHint ? `<div class="sf-hint-row"><span>${PACK.soundsHint ? ui(PACK.soundsHint) : "New to the sounds?"}</span><button type="button" id="hintSounds">Sounds lesson</button></div>` : ""}</div>`
     : "";
-  const goLabel = STORY_FIRST && sfStory ? (sfStory.mode === "listen" ? "Start listening" : "Start story") : "Start";
   setTitle("Today");
   P.innerHTML = `<div class="drill-body top">${samsungNoticeHTML}${legacyNotice ? `<div class="stmt" id="legacyNotice">${legacyNotice}<button class="ghost" id="legacyOk" style="margin-top:8px">OK</button></div>` : ""}${legacyFail ? `<div class="stmt" id="legacyFail">${legacyFailHTML(legacyFail)}<button class="ghost" id="legacySkip" style="margin-top:8px">Start without it</button></div>` : ""}${xNotice ? `<div class="stmt" id="scriptNotice">A script primer is available. Turn it on in Progress.<button class="ghost" id="scriptNoticeOk" style="margin-top:8px">OK</button></div>` : ""}${xChoice ? scriptChoiceHTML() : ""}
     ${!STORY_FIRST && showPlaceHint ? `<div class="stmt">New here? Placement finds where to start.<button class="next" id="hintPlace" style="margin-top:8px">Take the placement test</button></div>` : ""}${choice && !xChoice ? charChoiceHTML() : ""}
@@ -2733,7 +2732,7 @@ function todayRender(){
     ${sfHeroP ? sfHeroHTML(sfHeroP, sfLearn, readNext, sfHeroListen, sfHeroWarmup) : ""}
     ${idle ? `<p class="q">Nothing to review yet.</p>` : todayPlanV2({ n, pz, g, snap, nn, pk, readNext, sfLearn, sfStory })}
     ${sfHintsHTML}
-    </div>${choice ? "" : idle ? `<div class="actions"><button class="next" id="unpause">Turn new material on</button></div>` : `<div class="actions"><button class="next" id="go">${goLabel}</button></div>`}`;
+    </div>${choice ? "" : idle ? `<div class="actions"><button class="next" id="unpause">Turn new material on</button></div>` : `<div class="actions"><button class="next" id="go">Start</button></div>`}`;
   if(legacyNotice) $("legacyOk").onclick = () => { legacyNotice = null; todayRender(); };
   if(legacyFail) $("legacySkip").onclick = () => { legacyFail = null; storeReadOnly = false; store.save(); todayRender(); };
   if($("sfReadNow") && sfHeroP) $("sfReadNow").onclick = () => { switchToTab("read", "Read"); startPassage(sfHeroP, false, sfHeroListen ? "listen" : "read", sfHeroWarmup); };

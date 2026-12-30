@@ -697,19 +697,19 @@ async function bootApp(o) {
     check("UI flag-on: boot does NOT create prog.read.disp",
       !(api.prog().read && "disp" in api.prog().read));
     const todayHtml = api.el("panel").innerHTML;
-    check("UI today (Day 1): #sfHero appears before onboarding hints, Story precedes New words, button says Start story",
+    check("UI today (Day 1): #sfHero appears before onboarding hints, Story precedes New words, button says Start",
       todayHtml.includes('id="sfHero"') && todayHtml.includes('id="sfReadNow"')
       && todayHtml.indexOf('id="sfHero"') < todayHtml.indexOf('id="hintPlace"')
       && todayHtml.indexOf('id="sfHero"') < todayHtml.indexOf('id="hintSounds"')
       && todayHtml.indexOf("<span>Story</span>") > -1
       && todayHtml.indexOf("<span>Story</span>") < todayHtml.indexOf("<span>New words</span>")
       && todayHtml.indexOf("<span>New words</span>") < todayHtml.indexOf("<span>Review</span>")
-      && api.el("go").textContent === "Start story"
+      && api.el("go").textContent === "Start"
       && /<ruby>/.test(todayHtml),
       JSON.stringify({ go: api.el("go") && api.el("go").textContent, heroIdx: todayHtml.indexOf('id="sfHero"'), hintPlaceIdx: todayHtml.indexOf('id="hintPlace"'), storyIdx: todayHtml.indexOf("<span>Story</span>"), ruby: /<ruby>/.test(todayHtml) }));
-    // Click Start story on Day 1 -> opens Story Reader immediately as Step 0 (NOT vocabTeach!)
+    // Click Start on Day 1 -> opens Story Reader immediately as Step 0 (NOT vocabTeach!)
     api.el("go").click();
-    check("UI today (Day 1): clicking Start story opens Story Reader immediately on Step 0",
+    check("UI today (Day 1): clicking Start opens Story Reader immediately on Step 0",
       api.tab() === "today" && !!api.RD() && api.RD().today === true && api.RD().sfWarmup === true
       && !!api.el("wpop") && !!api.el("sfPlay") && api.el("panel").innerHTML.includes("sf-tip")
       && api.todayStepState().at === 0);
@@ -770,7 +770,7 @@ async function bootApp(o) {
       const charIdx = h.indexOf("<span>Characters</span>");
       check("UI owner today: Story/Listen precedes Characters and Start opens story immediately",
         storyIdx >= 0 && charIdx > storyIdx
-        && (os.api.el("go").textContent === "Start story" || os.api.el("go").textContent === "Start listening"));
+        && os.api.el("go").textContent === "Start");
       os.api.el("go").click();
       check("UI owner today: clicking Start enters passage Step 0 (not Characters)",
         !!os.api.RD() && os.api.RD().today === true && os.api.todayStepState().at === 0);
