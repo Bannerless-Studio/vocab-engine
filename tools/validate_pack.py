@@ -145,6 +145,7 @@ def check_pack(pack, rep):
     if "compounds" in pack and not (isinstance(pack["compounds"], list) and all(is_str(c) for c in pack["compounds"])):
         rep.err("pack.compounds must be a list of non-empty strings")
     check_script_display(pack, rep)
+    check_ui_pack(pack, rep)
     if "legacy" in pack:
         lg = pack["legacy"]
         if not (isinstance(lg, dict) and is_str(lg.get("key")) and is_str(lg.get("format"))):
@@ -506,6 +507,47 @@ def check_script_display(pack, rep):
             rep.err("pack.lineHeight must be a number in 1..4")
     if pack.get("rtl") is True and not pack.get("fontFamily") and not pack.get("fonts"):
         rep.warn("pack.rtl is true but neither fontFamily nor fonts is set: RTL text falls back to system fonts")
+
+
+def check_ui_pack(pack, rep):
+    """pack.ui (optional): UI localization and RTL UI config {lang?, rtl?, fontFamily?, fonts?, strings?}."""
+    if "ui" not in pack:
+        return
+    ui = pack["ui"]
+    if not isinstance(ui, dict):
+        rep.err("pack.ui must be an object")
+        return
+    extra = set(ui) - {"lang", "rtl", "fontFamily", "fonts", "strings"}
+    if extra:
+        rep.err(f"pack.ui has unknown keys {sorted(extra)} (only lang, rtl, fontFamily, fonts, strings are allowed)")
+    if "lang" in ui and not (isinstance(ui["lang"], str) and LANG_TAG_RE.match(ui["lang"])):
+        rep.err(f"pack.ui.lang must be a BCP-47 tag like \"ar\" or \"es\", got {ui['lang']!r}")
+    if "rtl" in ui and not is_bool(ui["rtl"]):
+        rep.err("pack.ui.rtl must be a boolean")
+    if "fontFamily" in ui:
+        ff = ui["fontFamily"]
+        if not is_str(ff):
+            rep.err("pack.ui.fontFamily must be a non-empty string")
+        elif UNSAFE_FONT_FAMILY_RE.search(ff):
+            rep.err("pack.ui.fontFamily must not contain ; { } < > \\ /* or url(")
+    if "fonts" in ui:
+        fonts = ui["fonts"]
+        if not isinstance(fonts, list):
+            rep.err("pack.ui.fonts must be a list of Google Fonts family names")
+        else:
+            for i, f in enumerate(fonts):
+                if not (isinstance(f, str) and FONT_NAME_RE.match(f.strip())):
+                    rep.err(f"pack.ui.fonts[{i}] {f!r} is not a Google Fonts family name (letters, digits, spaces, optional ':wght@400;700')")
+    if "strings" in ui:
+        st = ui["strings"]
+        if not isinstance(st, dict):
+            rep.err("pack.ui.strings must be an object mapping string keys to string values")
+        else:
+            for k, v in st.items():
+                if not isinstance(k, str) or not k:
+                    rep.err(f"pack.ui.strings key {k!r} must be a non-empty string")
+                elif not isinstance(v, str):
+                    rep.err(f"pack.ui.strings[{k!r}] must be a string, got {type(v).__name__}")
 
 
 def check_words(words, levels, rep):

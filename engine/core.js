@@ -4829,9 +4829,9 @@ function glossParts(en){
   const g = String(en == null ? "" : en).replace(/\s+/g, " ").trim();
   const notes = [], qualifiers = [], alts = [];
   let sep = "";
-  splitSeps(g, [";", ","]).forEach(({ t, sep: after }) => {
+  splitSeps(g, [";", "\u061b", ","]).forEach(({ t, sep: after }) => {
     const a = t.trim();
-    if(a && isPronNote(a)){ notes.push(a); sep = sep === ";" || after === ";" ? ";" : after || sep; return; }
+    if(a && isPronNote(a)){ notes.push(a); sep = sep === ";" || sep === "\u061b" || after === ";" || after === "\u061b" ? (after === "\u061b" || sep === "\u061b" ? "\u061b" : ";") : after || sep; return; }
     const ps = parenPieces(a).filter(p => { if(p.g && isPronNote(p.t)){ notes.push(p.t); return false; } return true; });
     ps.forEach(p => { if(p.g) qualifiers.push(p.t); });
     const text = ps.filter(p => !p.g).map(p => p.t).join("").replace(/\s+/g, " ").trim();
@@ -4924,7 +4924,7 @@ function glossAltKeys(en, pack){
     if(/^\p{L}$/u.test(k) && String(v).trim().toLowerCase() !== k) return;
     keys.add(k);
   };
-  splitTopLevel(String(en == null ? "" : en), [";", ","]).forEach(raw => {
+  splitTopLevel(String(en == null ? "" : en), [";", "\u061b", ","]).forEach(raw => {
     if(isPronNote(raw)) return;
     const alt = parenPieces(raw).filter(p => !(p.g && isPronNote(p.t))).map(p => p.t).join("");
     if(/(?:…|\.\.\.)\s*$/.test(alt) && !glossHasContent(parenGroups(alt).rest)) return;
@@ -4992,14 +4992,14 @@ function checkGlossTyped(val, en, pack){
   if(keys.has(glossKey(v))) return true;
   // The whole gloss typed as written is right, reading notes and fragments included.
   if(glossKey(v) && glossKey(v) === glossKey(en)) return true;
-  const parts = splitTopLevel(v, [";", ","]).map(glossKey).filter(Boolean);
+  const parts = splitTopLevel(v, [";", "\u061b", ","]).map(glossKey).filter(Boolean);
   return parts.length > 0 && parts.every(k => keys.has(k) || strippedMatch(k, keys, pack));
 }
 // Gloss style (docs/PACK_SCHEMA.md "glossStyle", engine default since the flag collapse; owner 2026-10-07: 别 shows its most
 // used sense, the others in brackets). Display only; matching keeps the raw gloss.
 // The ";"-separated senses of a gloss, reading notes out: the first is the primary one.
 function glossSenses(en){
-  const a = splitTopLevel(String(en == null ? "" : en).replace(/\s+/g, " ").trim(), [";"]).map(x => x.trim()).filter(x => x && !isPronNote(x));
+  const a = splitTopLevel(String(en == null ? "" : en).replace(/\s+/g, " ").trim(), [";", "\u061b"]).map(x => x.trim()).filter(x => x && !isPronNote(x));
   return a.length ? { first: a[0], rest: a.slice(1) } : { first: String(en == null ? "" : en).trim(), rest: [] };
 }
 // The words listed in entry.typedSyn that exist, in list order (the "also:" line).

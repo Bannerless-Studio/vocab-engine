@@ -910,6 +910,45 @@ async function bootApp(o) {
     check("UI non-ruby/RTL (fa/ko): #sfDisp omitted when passage has no ruby, RTL attr set",
       faBoot.api.el("sfDisp") === null && faBoot.document.documentElement.getAttribute("data-tlrtl") === ""
       && !faBoot.api.el("pbox").innerHTML.includes("hasruby"));
+
+    // 5. UI localization + RTL UI (pack.ui: ar RTL UI + en LTR target, bn LTR UI + en LTR target)
+    const arUiPack = sfPack(true, Object.assign({}, PACK_ON, {
+      key: "en_ar_test", langTag: "en", tts: "en-US", rtl: false,
+      ui: {
+        lang: "ar", rtl: true,
+        strings: {
+          navToday: "اليوم", startBtn: "ابدأ", stepStory: "قصة", stepNewWords: "كلمات جديدة",
+          stepRead: "اقرأ", trBtn: "عربي",
+        },
+      },
+    }));
+    const arBoot = await bootApp(Object.assign({ pack: arUiPack }, baseData, { passages: noRubyPassages }));
+    check("UI i18n (ar RTL): sets dir=rtl, lang=ar, data-uirtl, renders Arabic nav & button",
+      arBoot.document.documentElement.getAttribute("data-uirtl") === ""
+      && arBoot.document.documentElement.getAttribute("dir") === "rtl"
+      && arBoot.document.documentElement.getAttribute("lang") === "ar"
+      && arBoot.api.el("go").textContent === "ابدأ"
+      && arBoot.api.el("panel").innerHTML.includes("اقرأ"));
+    arBoot.api.startPassage(noRubyPassages[0]);
+    const arPtxt = arBoot.api.el("pbox").querySelector(".ptxt");
+    check("UI i18n (ar RTL): English target passage carries dir=\"ltr\" and trBtn uses Arabic label",
+      arPtxt && arPtxt.getAttribute("dir") === "ltr"
+      && arBoot.api.el("sfTr").textContent === "عربي",
+      JSON.stringify({ dir: arPtxt && arPtxt.getAttribute("dir"), sfTr: arBoot.api.el("sfTr") && arBoot.api.el("sfTr").textContent }));
+
+    const bnUiPack = sfPack(true, Object.assign({}, PACK_ON, {
+      key: "en_bn_test", langTag: "en", tts: "en-US", rtl: false,
+      ui: { lang: "bn", rtl: false, strings: { navToday: "আজ", startBtn: "শুরু", trBtn: "বাংলা" } },
+    }));
+    const bnBoot = await bootApp(Object.assign({ pack: bnUiPack }, baseData, { passages: noRubyPassages }));
+    check("UI i18n (bn LTR): sets lang=bn without data-uirtl and renders Bengali button",
+      bnBoot.document.documentElement.getAttribute("data-uirtl") === undefined
+      && bnBoot.document.documentElement.getAttribute("lang") === "bn"
+      && bnBoot.api.el("go").textContent === "শুরু");
+
+    const gs = core.glossSenses("سعيد؛ مسرور");
+    check("core glossSenses splits Arabic semicolon (؛)",
+      gs.first === "سعيد" && gs.rest.length === 1 && gs.rest[0] === "مسرور");
   }
 
   console.log(`\n${passes} passed, ${fails} failed`);
