@@ -737,12 +737,16 @@ Three pack fields and the sentence `ruby` turn on learning aids for the reading.
 
 Optional `pack.storyFirst`: `true` or `{learnSize?, charSize?, readReady?, tapCap?}`. Invalid subfields fall back to defaults in `core.js`; `validate_pack.py` errors on unknown keys or bad types/ranges and warns when `passages.json` is absent or empty.
 
-- `learnSize` (positive int, default `5`): max new words per Today Learn step drawn from the target unread passage (fewest remaining unlearned words in the open level; falls back to `nextNewSet` once all unread passages in the level have 0 unknowns).
-- `charSize` (positive int, default `5`): caps effective character lag `setSize` (and trims `ramp` entries `>=` the capped size).
+- `learnSize` (positive int, default `5`): base new words per Today Learn step drawn from the target unread passage (fewest remaining unlearned words in the open level; falls back to `nextNewSet` once all unread passages in the level have 0 unknowns).
+- `charSize` (positive int, default `5`): base character lag `setSize` cap (and trims `ramp` entries `>=` the effective size).
 - `readReady` (number in `(0, 1]`, default `0.85`): token familiarity threshold for auto-recommended unread passages (`storyNextPassage`, `storyCatalog`).
 - `tapCap` (non-negative int, default `3`): max previously-unlearned, non-pinned tapped words auto-added to SRS per passage (`capPassageWeakWords`); unlearned non-pinned words at or above a gated level stay lookup-only.
 
-No new progress keys or `PROG_VERSION` bump. `markWordKnown` raises word and pair streaks to the word's known bar without touching `prog.chars.c`.
+Adaptive pacing (enabled whenever `storyFirst` is on):
+- `prog.ap` (optional top-level array of up to 30 `0`/`1` ints, ignored by `validateProgShape` — no `PROG_VERSION` bump) records first-attempt revision outcomes (excluding brand-new same-session learns and in-drill retries).
+- Once 12+ samples exist, `adaptivePace()` scales `learnSize` across `3..12` (with backlog brakes at 10/16/22 pending misses), scales `charSize` proportionally across `3..10` (clamped by `characters.setSize`), and sizes Today Review/Listen/Recall/Sentences to demand + intake throughput.
+- `notePair(..., adaptive=true)` promotes clean production hits from `s >= 1` directly to `PAIR_KNOWN` (3), keeps choice capped at `PAIR_HOLD` (2), and decays misses by `-1` (capped below `PAIR_KNOWN`, once per session) instead of resetting to `0`.
+- `markWordKnown` raises word and pair streaks to the word's known bar without touching `prog.chars.c`.
 
 ## pack/characters.json
 

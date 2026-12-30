@@ -1025,6 +1025,95 @@ async function bootApp(o) {
     check("storyFirst Progress tab shows reading count and mastered count from Session 1 (before 70% READ_UNLOCK)",
       pvHtml.includes("reading 1 of ") && pvHtml.includes("mastered"),
       pvHtml.slice(0, 400));
+
+    // 7. Adaptive pacing: rolling window, learnSize 3..12, charSize scaling, demand-sized drills, notePair fast-track & soft decay
+    {
+      const apPack = sfPack({ learnSize: 4, charSize: 5, readReady: 0.85, tapCap: 3 }, PACK_ON);
+      const pFresh = core.defaultProg(apPack);
+      const paceFresh = core.adaptivePace(pFresh, apPack, baseData.words, baseData.characters, false);
+      check("adaptivePace: fresh prog keeps base learnSize=4, charSize=5, and shrinks early drills",
+        paceFresh.learnSize === 4 && paceFresh.charSize === 5
+        && paceFresh.review === 6 && paceFresh.listen === 4 && paceFresh.recall === 4 && paceFresh.sentences === 5,
+        JSON.stringify(paceFresh));
+
+      // Rolling window caps at ADAPTIVE_WINDOW (30)
+      const pWin = core.defaultProg(apPack);
+      for (let i = 0; i < 40; i++) core.noteAdaptive(pWin, apPack, i >= 10);
+      check("noteAdaptive: caps rolling window at 30 and computes exact accuracy",
+        pWin.ap.length === 30 && core.adaptiveStats(pWin).acc === 1);
+
+      // High accuracy (>=92%, n>=24) ramps to learnSize=12 and scales charSize up to 10 (and lagCharSet reflects it past ramp)
+      const pFast = core.defaultProg(apPack);
+      pFast.ap = Array(26).fill(1);
+      const paceFast = core.adaptivePace(pFast, apPack, baseData.words, baseData.characters, true);
+      baseData.words.slice(0, 40).forEach(w => { pFast.w[w.id] = { r: 2, w: 0, s: 2 }; });
+      pFast.chars = { v: 1, c: {} };
+      baseData.characters.slice(0, 16).forEach(u => { pFast.chars.c[u.id] = { r: 3, w: 0, s: 3 }; });
+      const csFast = core.lagCharSet(apPack, baseData.words, baseData.characters, pFast);
+      check("adaptivePace: >=92% acc (n>=24) ramps learnSize to 12 and scales charSize/lagCharSet to 10",
+        paceFast.learnSize === 12 && paceFast.charSize === 10 && csFast && csFast.units.length === 10,
+        JSON.stringify({ paceFast, csLen: csFast && csFast.units.length }));
+      pFast.w = {}; delete pFast.chars;
+
+      // Backlog brake pulls fast learner down when pending misses accumulate across sessions
+      const pBrake = JSON.parse(JSON.stringify(pFast));
+      pBrake.sn = 5;
+      pBrake.day = { d: "2026-12-30", n: 1, a: {} };
+      for (let i = 0; i < 16; i++) pBrake.day.a["w:w" + i] = { mk: ["recall"], ms: 5 };
+      const paceBrake16 = core.adaptivePace(pBrake, apPack, baseData.words, baseData.characters, false);
+      for (let i = 16; i < 22; i++) pBrake.day.a["w:w" + i] = { mk: ["recall"], ms: 5 };
+      const paceBrake22 = core.adaptivePace(pBrake, apPack, baseData.words, baseData.characters, false);
+      check("adaptivePace: backlog brake caps learnSize at 4 (16+ pending) and 3 (22+ pending)",
+        paceBrake16.learnSize === 4 && paceBrake22.learnSize === 3,
+        JSON.stringify({ b16: paceBrake16.learnSize, b22: paceBrake22.learnSize }));
+
+      // Low accuracy (<65%) drops learnSize to floor 3 and charSize to 4
+      const pSlow = core.defaultProg(apPack);
+      pSlow.ap = Array(20).fill(0).map((_, i) => (i < 11 ? 1 : 0)); // 55%
+      const paceSlow = core.adaptivePace(pSlow, apPack, baseData.words, baseData.characters, false);
+      check("adaptivePace: <65% acc drops learnSize to 3 and scales charSize down",
+        paceSlow.learnSize === 3 && paceSlow.charSize === 4,
+        JSON.stringify(paceSlow));
+
+      // Demand-sized drills expand with due pool when cruising at learnSize=12
+      const pDue = JSON.parse(JSON.stringify(pFast));
+      baseData.words.slice(0, 20).forEach(w => { pDue.w[w.id] = { r: 1, w: 0, s: 1, p: { wm: [1, 1], sm: [1, 1] } }; });
+      const paceDue = core.adaptivePace(pDue, apPack, baseData.words, baseData.characters, false);
+      check("adaptivePace: expands drills proportionally when 20 words are due at learnSize=12",
+        paceDue.review === 14 && paceDue.listen === 10 && paceDue.recall === 12 && paceDue.sentences === 6,
+        JSON.stringify(paceDue));
+
+      // notePair adaptive mode: fast-track clean production (1 -> 3), choice still capped at 2, soft miss decay, same-session retry ignored
+      const recA = { r: 0, w: 0, s: 0 };
+      core.notePair(recA, "wm", true, true, 1, 0, undefined, core.FT_CORE, true); // s: 0 -> 1
+      const s1 = recA.p.wm[0];
+      core.notePair(recA, "wm", true, true, 2, 1, undefined, core.FT_CORE, true); // s: 1 -> 3 (fast-track)
+      const s2 = recA.p.wm[0];
+      core.notePair(recA, "wm", true, true, 3, 3, undefined, core.FT_CORE, true); // s: 3 -> 4 (refresh)
+      core.notePair(recA, "wm", false, true, 4, 4, undefined, core.FT_CORE, true); // miss from 4 -> 2 (below PAIR_KNOWN)
+      const sMissKnown = recA.p.wm[0];
+      core.notePair(recA, "wm", false, true, 4, 2, undefined, core.FT_CORE, true); // same-session retry miss -> stays 2
+      const sRetryMiss = recA.p.wm[0];
+      core.notePair(recA, "wm", true, true, 4, 2, undefined, core.FT_CORE, true); // same-session retry right -> stays 2
+      const sRetryRight = recA.p.wm[0];
+      core.notePair(recA, "wm", false, false, 5, 2, undefined, core.FT_CORE, true); // miss from 2 -> 1
+      const sMiss2 = recA.p.wm[0];
+      core.notePair(recA, "wm", true, false, 6, 1, undefined, core.FT_CORE, true); // choice from 1 -> 2 (no fast-track on choice!)
+      const sChoice = recA.p.wm[0];
+      const recLegacy = { r: 1, w: 0, s: 1, p: { wm: [1, 1] } };
+      core.notePair(recLegacy, "wm", true, true, 2, 1, undefined, core.FT_CORE, false);
+      check("notePair adaptive: 0->1, prod 1->3, choice 1->2, miss 4->2->1, retry no-op, legacy unchanged",
+        s1 === 1 && s2 === 3 && sMissKnown === 2 && sRetryMiss === 2 && sRetryRight === 2
+        && sMiss2 === 1 && sChoice === 2 && recLegacy.p.wm[0] === 2,
+        JSON.stringify({ s1, s2, sMissKnown, sRetryMiss, sRetryRight, sMiss2, sChoice, legacy: recLegacy.p.wm[0] }));
+
+      // storyLearnPlan uses adaptive learnSize (12 for fast learner, 3 for slow learner)
+      const planFast = core.storyLearnPlan(baseData.passages, baseData.words, apPack, pFast, baseData.characters);
+      const planSlow = core.storyLearnPlan(baseData.passages, baseData.words, apPack, pSlow, baseData.characters);
+      check("storyLearnPlan: picks 12 words for fast learner and 3 words for struggling learner",
+        planFast && planFast.words.length === 12 && planSlow && planSlow.words.length === 3,
+        JSON.stringify({ fast: planFast && planFast.words.length, slow: planSlow && planSlow.words.length }));
+    }
   }
 
   console.log(`\n${passes} passed, ${fails} failed`);

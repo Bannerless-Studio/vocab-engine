@@ -2043,16 +2043,25 @@ function pairState(rec, pair, held){
   return { s: pairBoot(dayS(rec), held), a: rec && typeof rec.u === "number" && isFinite(rec.u) ? rec.u : 0, boot: true };
 }
 // One answer in a pair. s0: the record's streak before this answer, held as pairState (the start of
-// a pair never answered). A miss sets the pair to 0; a right answer adds one, a choice answer only up
-// to PAIR_HOLD; a pair already answered this session (sn) gains nothing more (the in-drill retry).
+// a pair never answered). A miss sets the pair to 0 (or steps back by 1, capped below PAIR_KNOWN,
+// under adaptive mode); a right answer adds one, a choice answer only up to PAIR_HOLD (under
+// adaptive mode, a clean production hit from s >= 1 promotes straight to PAIR_KNOWN); a pair
+// already answered this session (sn) gains nothing more (the in-drill retry).
 // tier (freqTiers): a peripheral unit boots without the held exception, as pairCharCand plans it.
-function notePair(rec, pair, ok, prod, sn, s0, held, tier){
+function notePair(rec, pair, ok, prod, sn, s0, held, tier, adaptive){
   if(tier === FT_PERIPHERAL) held = undefined;
   if(!isObj(rec) || !PAIRS.includes(pair)) return false;
   const e = isObj(rec.p) ? pairEntry(rec.p[pair]) : null;
   const s = e ? e[0] : pairBoot(typeof s0 === "number" ? s0 : 0, held);
   const again = !!e && sn > 0 && e[1] === sn;
-  const ns = !ok ? 0 : !again && (prod || s < PAIR_HOLD) ? s + 1 : s;
+  let ns;
+  if(!ok){
+    ns = adaptive ? (again ? s : Math.min(Math.max(0, s - 1), PAIR_KNOWN - 1)) : 0;
+  } else if(!again && (prod || s < PAIR_HOLD)){
+    ns = adaptive && prod && s >= 1 && s < PAIR_KNOWN ? PAIR_KNOWN : s + 1;
+  } else {
+    ns = s;
+  }
   if(!isObj(rec.p)) rec.p = {};
   rec.p[pair] = [ns, sn > 0 ? sn : 0];
   return true;
@@ -2676,10 +2685,96 @@ function storyFirstConfig(pack){
   };
 }
 const storyFirstOn = pack => !!storyFirstConfig(pack);
-function effCharCfg(pack){
+const ADAPTIVE_WINDOW = 30, ADAPTIVE_MIN = 12;
+const ADAPTIVE_LEARN_MIN = 3, ADAPTIVE_LEARN_MAX = 12;
+const ADAPTIVE_CHAR_MIN = 3, ADAPTIVE_CHAR_MAX = 10;
+// Rolling first-attempt revision outcomes (prog.ap: last ADAPTIVE_WINDOW 0/1 results).
+// Unknown top-level fields on prog are ignored by validateProgShape, keeping backwards compatibility.
+function noteAdaptive(prog, pack, ok){
+  if(!storyFirstOn(pack) || !isObj(prog)) return false;
+  const ap = Array.isArray(prog.ap) ? prog.ap.filter(v => v === 0 || v === 1) : [];
+  ap.push(ok ? 1 : 0);
+  prog.ap = ap.length > ADAPTIVE_WINDOW ? ap.slice(ap.length - ADAPTIVE_WINDOW) : ap;
+  return true;
+}
+function adaptiveStats(prog){
+  const ap = prog && Array.isArray(prog.ap) ? prog.ap.filter(v => v === 0 || v === 1) : [];
+  const n = ap.length;
+  const right = n ? ap.reduce((a, b) => a + b, 0) : 0;
+  const sn = daySn(prog);
+  let pending = 0;
+  const da = prog && isObj(prog.day) && isObj(prog.day.a) ? prog.day.a : null;
+  if(da){
+    Object.keys(da).forEach(k => {
+      if(k[0] !== "w" && k[0] !== "c") return;
+      if(dayPending(da[k], sn)) pending++;
+    });
+  }
+  return { n, right, acc: n ? right / n : null, pending };
+}
+function adaptivePace(prog, pack, words, units, charsOn){
+  const sf = storyFirstConfig(pack);
+  if(!sf) return null;
+  const base = sf.learnSize, cbase = sf.charSize;
+  const st = adaptiveStats(prog);
+  let learnSize = base;
+  if(st.n >= ADAPTIVE_MIN){
+    const acc = st.acc;
+    if(acc >= 0.92 && st.n >= 24) learnSize = 12;
+    else if(acc >= 0.88 && st.n >= 20) learnSize = 10;
+    else if(acc >= 0.82 && st.n >= 16) learnSize = 8;
+    else if(acc >= 0.75) learnSize = 6;
+    else if(acc >= 0.65) learnSize = base;
+    else learnSize = ADAPTIVE_LEARN_MIN;
+    learnSize = Math.max(ADAPTIVE_LEARN_MIN, Math.min(ADAPTIVE_LEARN_MAX, learnSize));
+    if(st.pending >= 22) learnSize = Math.min(learnSize, ADAPTIVE_LEARN_MIN);
+    else if(st.pending >= 16) learnSize = Math.min(learnSize, Math.max(base, 4));
+    else if(st.pending >= 10) learnSize = Math.min(learnSize, 8);
+  }
+  const rawChar = charsConfig(pack);
+  const charMax = rawChar ? Math.min(ADAPTIVE_CHAR_MAX, rawChar.setSize) : ADAPTIVE_CHAR_MAX;
+  const charSize = st.n >= ADAPTIVE_MIN
+    ? Math.max(ADAPTIVE_CHAR_MIN, Math.min(charMax, Math.round(cbase * (learnSize / Math.max(1, base)))))
+    : Math.min(cbase, charMax);
+  const hasChars = !!(charsOn && rawChar);
+  const ws = Array.isArray(words) ? words : [];
+  const recs = prog && isObj(prog.w) ? prog.w : {};
+  const bw = knownCtx(pack, units);
+  let dueWords = 0, smDue = 0, dueChars = 0;
+  for(const w of ws){
+    const r = recs[w.id];
+    if(!r) continue;
+    const k = knownBarAt(wordTier(w, pack));
+    if(!wordKnownP(r, w, pack, prog, bw)) dueWords++;
+    if(wordPairs(w, pack).includes("sm") && pairState(r, "sm").s < k) smDue++;
+  }
+  if(hasChars && Array.isArray(units)){
+    const cr = charRecs(prog);
+    for(const u of units){ if(cr[u.id] && !unitDone(cr[u.id], u, pack, ws)) dueChars++; }
+  }
+  const hasPool = ws.length > 0;
+  const held = hasPool && !!levelGateHold(ws, pack, prog, units);
+  const struggling = held || (st.n >= ADAPTIVE_MIN && (st.acc < 0.70 || st.pending >= 14));
+  const revCap = struggling
+    ? (hasChars ? 18 : 15)
+    : learnSize >= 12 ? (hasChars ? 18 : 14)
+    : learnSize >= 8 ? (hasChars ? 15 : 12)
+    : learnSize >= 6 ? (hasChars ? 14 : 11)
+    : (hasChars ? 12 : 10);
+  const listenCap = struggling ? 8 : learnSize >= 12 ? 10 : learnSize >= 8 ? 8 : 6;
+  const recallCap = struggling ? 10 : learnSize >= 12 ? 12 : learnSize >= 8 ? 10 : learnSize >= 6 ? 8 : 6;
+  const sentences = learnSize >= 8 ? 6 : 5;
+  const dueTotal = dueWords + dueChars + st.pending;
+  const review = hasPool ? Math.min(revCap, Math.max(6, dueTotal + (hasChars ? 5 : 3))) : revCap;
+  const listen = hasPool ? Math.min(listenCap, Math.max(4, smDue + 2)) : listenCap;
+  const recall = hasPool ? Math.min(recallCap, Math.max(4, dueTotal + 2)) : recallCap;
+  return { learnSize, charSize, review, listen, recall, sentences, acc: st.acc, n: st.n, pending: st.pending };
+}
+function effCharCfg(pack, prog){
   const cfg = charsConfig(pack), sf = storyFirstConfig(pack);
   if(!cfg || !sf) return cfg;
-  const setSize = Math.min(cfg.setSize, sf.charSize);
+  const ap = prog ? adaptivePace(prog, pack) : null;
+  const setSize = Math.min(cfg.setSize, ap ? ap.charSize : sf.charSize);
   const ramp = cfg.ramp ? cfg.ramp.filter(x => x < setSize) : null;
   const out = Object.assign({}, cfg, { setSize });
   if(ramp && ramp.length) out.ramp = ramp; else delete out.ramp;
@@ -2750,7 +2845,7 @@ function storyLearnPlan(passages, words, pack, prog, units){
   const nn = nextNewSet(words, pack, prog);
   if(!nn) return null;
   const lv = nn.lv, p = prog || {};
-  const cfg = storyFirstConfig(pack), size = cfg.learnSize;
+  const cfg = storyFirstConfig(pack), pace = adaptivePace(p, pack, words, units), size = pace ? pace.learnSize : cfg.learnSize;
   const done = (isObj(p.read) && isObj(p.read.done)) ? p.read.done : {};
   const lset = new Set(learnedWords(words, pack, p).map(w => w.id));
   const wm = wordMapOf(words);
@@ -3652,7 +3747,7 @@ function nextStage(pack, words, units, prog, sunits){
 const lagOn = pack => { const c = charsConfig(pack); return !!(c && c.learn === "lag"); };
 function lagUnits(pack, words, units, prog){ return newCharUnits(units, learnedWords(words, pack, prog || {}), prog, pack, Infinity); }
 function lagStage(pack, words, units, prog, path){
-  const cfg = effCharCfg(pack), el = lagUnits(pack, words, units, prog);
+  const cfg = effCharCfg(pack, prog), el = lagUnits(pack, words, units, prog);
   const w = (path || stagePath(pack, words, units, prog)).find(s => s.kind === "words" && !s.done && !s.gated) || null;
   if(cfg.start && w && learnedWords(words, pack, prog || {}).length < cfg.start) return w;
   const n = cfg.ramp ? lagLevelUnits(pack, el).length : el.length;
@@ -3683,7 +3778,7 @@ function lagSize(cfg, units, prog, pack, el){
   return pos ? pos.size : cfg.setSize;
 }
 function lagCharSet(pack, words, units, prog, ids){
-  const cfg = effCharCfg(pack), all = units || [], recs = charRecs(prog);
+  const cfg = effCharCfg(pack, prog), all = units || [], recs = charRecs(prog);
   const el = lagUnits(pack, words, all, prog);
   let list = cfg.ramp ? lagLevelUnits(pack, el).slice(0, lagSize(cfg, all, prog, pack, el)) : el.slice(0, lagSize(cfg, all, prog));
   if(ids){ const by = new Map(all.map(u => [u.id, u])); list = Array.isArray(ids) ? ids.map(id => by.get(id)) : []; if(!list.every(Boolean)) return null; }
@@ -4052,7 +4147,8 @@ function todaySnapshot(pack, words, units, prog, sunits){
   const stage = nextStage(pack, words, units, prog, sunits);
   const cset = stage && stage.kind === "chars" ? (stage.lag ? lagCharSet(pack, words, units, prog) : nextCharSet(stage.levels, units, pack, prog)) : null;
   const started = charsStarted(pack, words, units, prog, sunits);
-  const snap = { stage, cset, charsStarted: started, reviewSize: started ? REVIEW_SIZE_CHARS : REVIEW_SIZE, choice: showCharChoice(pack, words, units, prog, sunits) };
+  const ap = storyFirstOn(pack) ? adaptivePace(prog, pack, words, units, started) : null;
+  const snap = { stage, cset, charsStarted: started, reviewSize: ap ? ap.review : (started ? REVIEW_SIZE_CHARS : REVIEW_SIZE), choice: showCharChoice(pack, words, units, prog, sunits) };
   const scfg = scriptActive(pack, sunits) ? scriptConfig(pack) : null; // no units: the flag-off snapshot
   if(scfg){
     const onScript = !!(stage && stage.kind === "script");
@@ -5176,6 +5272,7 @@ const API = { shuffle, escapeHtml, gloss, firstTwoWords, normKey,
   PRODUCTION_KINDS, MISS_KINDS, applyMissedKinds, markMissKind, REVIEW_SIZE, REVIEW_PRODUCTION_SHARE, kindMix, buildReviewPlan, buildRecallPlan, sentenceKind,
   READ_UNLOCK, READ_WEIGHT, READ_REREAD_DAYS, readState, readingLevels, updateReadUnlocks, suggestPassage, nextReadItem, readPassMode, passageForPass, listenAudioOnly, passageLength, passageSegments,
   STORY_LEARN_SIZE, STORY_CHAR_SIZE, STORY_READ_READY, STORY_TAP_CAP, storyFirstConfig, storyFirstOn, passageFamiliarity, storyLearnPlan, storyNextPassage, storyCatalog, capPassageWeakWords, markWordKnown,
+  ADAPTIVE_WINDOW, ADAPTIVE_MIN, ADAPTIVE_LEARN_MIN, ADAPTIVE_LEARN_MAX, ADAPTIVE_CHAR_MIN, ADAPTIVE_CHAR_MAX, noteAdaptive, adaptiveStats, adaptivePace,
   gradeQuestion, passageWeakWords, applyWeakWords, markPassageDone, readingStats, readingSpeed, readTimeKeep, passageUnits, progressMapOn, progressMapGoals, progressPosition, goalPosition, goalPositions, levelPosition, currentGoal, GOAL_DONE, recordProgressMap, sessionsToGo, PM_KEEP, sessionsToGoX, levelOpensIn, etaGain, etaKnown, etaCurveAt, etaPlaced, SETTLED, levelSettled, unitAtTarget, progressTotals, progressVisit, progressDeltas, noteProgressVisit, recentMisses, WEEK_SESSIONS,
   CHARS_PROG_VERSION, CHAR_SET_SIZE, CHAR_MASTERED, CHAR_BARE, REVIEW_SIZE_CHARS, CHAR_KINDS, charsConfig,
   BARE_PAIR, BARE_BOOST, bareBoost, bareByPairOn, wordKnownBare, pairBare, pairJudge, defaultCharsProg, validateCharsShape, normalizeCharsProg, ensureChars, charRecs, markChar, settleUnitProv, answerCharChoice, setCharOrder, seedCharOrder, charOrder, setCharMode, typedBareOn, TYPED_WRITTEN_KINDS, typedUnitWords, markUnitTyped, bareWord, typedUnitDue,
