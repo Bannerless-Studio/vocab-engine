@@ -629,7 +629,7 @@ def check_synonyms(words, by_id, rep):
         if not (isinstance(w, dict) and is_str(w.get("id"))):
             continue
         where = f"word {w['id']}"
-        for f in ("syn", "typedSyn"):
+        for f in ("syn", "typedSyn", "gapSyn"):
             if f not in w:
                 continue
             v = w[f]
@@ -646,10 +646,11 @@ def check_synonyms(words, by_id, rep):
             o = by_id.get(x)
             if isinstance(o, dict) and w["id"] not in (o.get("syn") or []):
                 rep.err(f"{where}.syn lists {x} but {x}.syn does not list {w['id']} (syn is symmetric)")
-        if isinstance(w.get("typedSyn"), list):
-            extra = sorted(set(w["typedSyn"]) - syn)
-            if extra:
-                rep.err(f"{where}.typedSyn {extra} not in its syn")
+        for f in ("typedSyn", "gapSyn"):
+            if isinstance(w.get(f), list):
+                extra = sorted(set(w[f]) - syn)
+                if extra:
+                    rep.err(f"{where}.{f} {extra} not in its syn")
         for f in ("noTypedMeaning", "pronInGloss"):
             if f in w and w[f] is not True:
                 rep.err(f"{where}.{f} must be true when present")

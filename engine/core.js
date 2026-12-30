@@ -55,6 +55,13 @@ function typedSynHit(entry, byId, test){
   for(const id of (Array.isArray(entry && entry.typedSyn) ? entry.typedSyn : [])){ const s = byId && byId[id]; if(s && test(s)) return s; }
   return null;
 }
+// Words accepted in a typed sentence cloze (gapType): typedSyn plus any pack-specified gapSyn
+// (e.g. gender-neutral cue language pronouns he/she where the sentence cue omits gender).
+function gapSynHit(entry, byId, test){
+  const ids = [...(Array.isArray(entry && entry.typedSyn) ? entry.typedSyn : []), ...(Array.isArray(entry && entry.gapSyn) ? entry.gapSyn : [])];
+  for(const id of ids){ const s = byId && byId[id]; if(s && test(s)) return s; }
+  return null;
+}
 // Option mix (docs/PACK_SCHEMA.md "optsMix", engine default since the flag collapse; owner 2026-10-02): same-level-first wrong
 // choices near the end of a level are all known words, so a new answer is found by
 // elimination; a learned/unlearned mix let the learner rule out the other familiarity class
@@ -5152,7 +5159,7 @@ function migrateLegacy(pack, legacyMap, oldRecord){
 // ------------------------------------------------------------------ export
 const API = { shuffle, escapeHtml, gloss, firstTwoWords, normKey,
   levelIds, levelIndexMap, levelLabel, setSizeOf, wordsByLevel, nSets,
-  synIds, isSyn, typedSynHit, meaningOpts, wordOpts, gapOpts, sentenceOpts, bareForm, packArticles, articleCut, trailingCut, citationArticles, articleAgreement, visibleArticle, gapGenderOn, GAP_GENDER_MIN, gapChoices, exampleSentences, unitExampleSentences, rubyCovers, highlightParts, searchWords, pronShown, audioSlot, TEST_MIN_WORDS, TEST_MIN_SENTENCES,
+  synIds, isSyn, typedSynHit, gapSynHit, meaningOpts, wordOpts, gapOpts, sentenceOpts, bareForm, packArticles, articleCut, trailingCut, citationArticles, articleAgreement, visibleArticle, gapGenderOn, GAP_GENDER_MIN, gapChoices, exampleSentences, unitExampleSentences, rubyCovers, highlightParts, searchWords, pronShown, audioSlot, TEST_MIN_WORDS, TEST_MIN_SENTENCES,
   targetLang, fontFamilyOf, fontStackOf, lineHeightOf, fontsHref, scriptDisplay, rtlRuns,
   foldAccents, foldLenientLetters, LENIENT_LETTERS, foldGermanAscii, pointingKey, normalizeTyped, typingEnabled, typingLenientFor, acceptTyped,
   surfaces, sharesSurface, samePron,

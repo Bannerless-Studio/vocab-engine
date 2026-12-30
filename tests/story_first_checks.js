@@ -991,6 +991,16 @@ async function bootApp(o) {
       && core.checkGlossTyped("সে", "সে (পুরুষ); তিনি (পুরুষ)", {})
       && !core.checkGlossTyped("স", "সে (পুরুষ); তিনি (পুরুষ)", {})
       && core.checkGlossTyped("cafe", "café", {}));
+    const gById = {
+      w1: { id: "w1", w: "he", en: "সে (পুরুষ)", syn: ["w2"], gapSyn: ["w2"] },
+      w2: { id: "w2", w: "she", en: "সে (নারী)", syn: ["w1"], gapSyn: ["w1"] },
+      w3: { id: "w3", w: "talk", en: "কথা বলা", syn: ["w4"], typedSyn: ["w4"] },
+      w4: { id: "w4", w: "speak", en: "কথা বলা", syn: ["w3"], typedSyn: ["w3"] },
+    };
+    check("core gapSynHit accepts both typedSyn and gapSyn partners",
+      core.gapSynHit(gById.w1, gById, s => s.w === "she") === gById.w2
+      && core.gapSynHit(gById.w3, gById, s => s.w === "speak") === gById.w4
+      && core.typedSynHit(gById.w1, gById, s => s.w === "she") === null);
   }
 
   console.log(`\n${passes} passed, ${fails} failed`);

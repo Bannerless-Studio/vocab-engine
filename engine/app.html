@@ -2367,8 +2367,12 @@ function gapSentence(s, typed){
   const choice = () => { const gc = VC.gapChoices(entry, match, WORDS, PACK, optLike(entry), wordMix(), s); const m = optScript(entry, Object.values(gc.byLabel));
     return { kind:"mc", label: T("qMissingWord", "What's the missing word?"), optsClass:"opts-hero opts-w", html, opts: gc.opts, a: gc.a, optHtml: gapOptsHtml(entry, gc, m), optsT: true }; };
   if(typed && TYPING){
+    const isInflected = VC.normKey(match.text) !== VC.normKey(entry.w);
+    const fitGap = (e, val) => VC.acceptTyped(val, e, PACK, e === entry ? [match.text] : (isInflected ? [...(e.forms || []), ...VC.affixAlts(e.w)] : VC.affixAlts(e.w)), WORDS);
+    const gapHit = val => fitGap(entry, val) ? null : VC.gapSynHit(entry, WORDS_BY_ID, s => fitGap(s, val));
     return Object.assign(base, { kind:"type", label: T("qTypeMissingWord", "Type the missing word"), html,
-      check: val => VC.acceptTyped(val, entry, PACK, [match.text], WORDS),
+      check: val => fitGap(entry, val) || !!gapHit(val),
+      feedback: val => { const s = gapHit(val); return s ? `<div class="diff">${T("alsoRight", "also right: {word} · {gloss}", { word: `<bdi${TA}>${escapeHtml(s.w)}</bdi>`, gloss: glossBrief(VC.gloss(s), 1, 0) }, true)}</div>` : ""; },
       choiceFallback: () => Object.assign({}, base, choice(), { onAnswer: ok => { markSentence(s.id, ok, "gap"); markGapWord(entry.id, ok, typedFallbackKind(ok)); } }) });
   }
   return Object.assign(base, choice());
