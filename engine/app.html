@@ -4532,7 +4532,13 @@ function progressRender(){
   const rl = VC.readingLevels(PASSAGE_LIST, WORDS, PACK, prog), rs = HAS_PASSAGES ? VC.readingStats(PASSAGE_LIST, PACK, prog) : [];
   // Level gate: a waiting level is still the current one (its row carries the note); Learn teaches nothing from it.
   const nn = nextNewSetRaw(), pz = paused(), gate = VC.levelGateHold(WORDS, PACK, prog, CHAR_LIST), knownBw = VC.knownCtx(PACK, CHAR_LIST);
-  const isOpen = lv => { const r = rl.find(x => String(x.lv) === String(lv)); return !!(r && r.unlocked); };
+  const isOpen = lv => {
+    if(STORY_FIRST){
+      const r = rs.find(x => String(x.lv) === String(lv));
+      return lwAll.some(w => String(w.lv) === String(lv)) || !!(r && r.done > 0);
+    }
+    const r = rl.find(x => String(x.lv) === String(lv)); return !!(r && r.unlocked);
+  };
   const pausedAt = lv => pz && nn && String(nn.lv) === String(lv);
   // The anchor level: the highest one open for reading, or the one Learn is teaching now.
   let at = -1;
@@ -4547,7 +4553,7 @@ function progressRender(){
   // row until settled, every level further below folds into one line that opens on a tap (owner 2026-10-07).
   const ci = nn ? Math.max(0, LEVELS.findIndex(lv => String(lv) === String(nn.lv))) : LEVELS.length - 1;
   let lastShown = ci;
-  lvData.forEach((d, i) => { if(d.learned > 0 && i > lastShown) lastShown = i; });
+  lvData.forEach((d, i) => { const r = rs.find(x => String(x.lv) === String(d.lv)); if((d.learned > 0 || (STORY_FIRST && r && r.done > 0)) && i > lastShown) lastShown = i; });
   const low = lvData.filter((d, i) => i < ci - 1 || (i === ci - 1 && VC.levelSettled(d.learned, d.mas)));
   const folded = !all && !pvLow && low.length > 0;
   const lowLine = () => { const L = low.length === 1 ? levelLabel(low[0].lv) : pvRange(levelLabel(low[0].lv), levelLabel(low[low.length - 1].lv));

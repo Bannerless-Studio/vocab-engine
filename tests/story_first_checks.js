@@ -1001,6 +1001,30 @@ async function bootApp(o) {
       core.gapSynHit(gById.w1, gById, s => s.w === "she") === gById.w2
       && core.gapSynHit(gById.w3, gById, s => s.w === "speak") === gById.w4
       && core.typedSynHit(gById.w1, gById, s => s.w === "she") === null);
+
+    // 6. Story-first progress credit & Progress tab visibility before legacy 70% READ_UNLOCK
+    const sfGoalPack = sfPack(true, Object.assign({}, PACK_ON, {
+      progressMap: { goals: [{ label: "Goal 1", upTo: "1" }] },
+    }));
+    const sfProgRead = core.defaultProg(sfGoalPack);
+    const l1P = baseData.passages.find(p => String(p.lv) === "1");
+    sfProgRead.read = { done: { [l1P.id]: { sc: 2, n: 2, d: "2026-12-30", x: 1 } } };
+    const sfPosRead = core.goalPosition(sfProgRead, sfGoalPack, sfGoalPack.progressMap.goals[0], baseData.words, baseData.characters, baseData.passages);
+    const sfProgListen = JSON.parse(JSON.stringify(sfProgRead));
+    sfProgListen.read.done[l1P.id].l = 1;
+    const sfPosListen = core.goalPosition(sfProgListen, sfGoalPack, sfGoalPack.progressMap.goals[0], baseData.words, baseData.characters, baseData.passages);
+    check("storyFirst goalPosition awards 0.5 passage credit on reading pass and 1.0 on listening pass",
+      sfPosRead > 0 && Math.abs(sfPosListen - sfPosRead * 2) < 1e-9,
+      `read=${sfPosRead} listen=${sfPosListen}`);
+
+    const sfProgLs = memStore();
+    sfProgLs.setItem(core.storageKey(sfGoalPack), JSON.stringify(sfProgRead));
+    const sfProgBoot = await bootApp(Object.assign({ pack: sfGoalPack, ls: sfProgLs }, baseData));
+    sfProgBoot.api.clickTab("progress");
+    const pvHtml = sfProgBoot.api.el("panel").innerHTML;
+    check("storyFirst Progress tab shows reading count and mastered count from Session 1 (before 70% READ_UNLOCK)",
+      pvHtml.includes("reading 1 of ") && pvHtml.includes("mastered"),
+      pvHtml.slice(0, 400));
   }
 
   console.log(`\n${passes} passed, ${fails} failed`);

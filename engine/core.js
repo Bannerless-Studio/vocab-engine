@@ -3079,7 +3079,7 @@ function progressPosition(prog, pack, words, units, passages){
   const ww = 1 - wu - wp;
   let x = ws.length ? ww * known / ws.length : 0;
   if(us.length){ const cr = charRecs(prog); x += wu * us.filter(u => cr[u.id] && (posKnown(pack, cr[u.id]) || unitDone(cr[u.id], u, pack))).length / us.length; }
-  if(ps.length){ const dn = (prog && isObj(prog.read) && isObj(prog.read.done)) ? prog.read.done : {}; x += wp * ps.filter(p => dn[p.id] && dn[p.id].l).length / ps.length; }
+  if(ps.length){ const dn = (prog && isObj(prog.read) && isObj(prog.read.done)) ? prog.read.done : {}; const sf = storyFirstOn(pack); x += wp * ps.reduce((n, p) => n + (!dn[p.id] ? 0 : dn[p.id].l ? 1 : (sf ? 0.5 : 0)), 0) / ps.length; }
   return Math.max(0, Math.min(1, x));
 }
 // Goal ladder (owner 2026-10-04: the whole-pack bar read 2/10): one goal scoped to levels <= goal.upTo.
@@ -3092,7 +3092,7 @@ function positionOf(prog, pack, ws, us, ps, units, wpOn){
   const wu = us.length ? 0.2 : 0, wp = ps.length && wpOn ? 0.2 : 0;
   let x = ws.length ? (1 - wu - wp) * known / ws.length : 0;
   if(us.length){ const cr = charRecs(prog); x += wu * us.filter(u => cr[u.id] && (posKnown(pack, cr[u.id]) || charTier(cr[u.id].s, pack) !== "pron")).length / us.length; }
-  if(wp){ const dn = (prog && isObj(prog.read) && isObj(prog.read.done)) ? prog.read.done : {}; x += wp * ps.filter(p => dn[p.id] && dn[p.id].l).length / ps.length; }
+  if(wp){ const dn = (prog && isObj(prog.read) && isObj(prog.read.done)) ? prog.read.done : {}; const sf = storyFirstOn(pack); x += wp * ps.reduce((n, p) => n + (!dn[p.id] ? 0 : dn[p.id].l ? 1 : (sf ? 0.5 : 0)), 0) / ps.length; }
   return Math.max(0, Math.min(1, x));
 }
 function goalPosition(prog, pack, goal, words, units, passages){
